@@ -1,0 +1,23 @@
+Architectures: amd64
+Codename: stable
+Components: main
+Date: Sun, 13 Dec 2026 14:06:47 +0000
+Label: VoxCordis
+Origin: VoxCordis
+Suite: stable
+MD5Sum:
+ bcd9774445f0642e05303f8f9dba0edf             3195 main/binary-amd64/Packages
+ 4b868c228c4131321ddf430273d52a95             1111 main/binary-amd64/Packages.gz
+ 25475dcd4280415984261ebca9cc2700             1156 main/binary-amd64/Packages.xz
+SHA1:
+ 414119d24afd7018881805450eaa4a4e5613963a             3195 main/binary-amd64/Packages
+ a680cd3615688bf2c6bf96d4f9d7d8498ae9d78b             1111 main/binary-amd64/Packages.gz
+ a221ee8b3bd139541aa2b081f7c2c0a23ef4392b             1156 main/binary-amd64/Packages.xz
+SHA256:
+ 582de6f57c3b12a1002992ed0dd44fdad7d1c569acf7dd23bd717fe0f4a49193             3195 main/binary-amd64/Packages
+ 5d6caa9dafd66ed3847e1bd08b0a5b23d46e716973afc5f2100d883ee521947c             1111 main/binary-amd64/Packages.gz
+ 6eed0fdb0e12368837a71060de1781d90d60f6355fb8385b464b17e255aa60ff             1156 main/binary-amd64/Packages.xz
+SHA512:
+ 4f5af2ad7d8c45c2be09422f0dcd9567a6bd1e0727d946e6b29b7aefdf4d53d0ded0b89fad3c00129768d9848fc574ef1df020561a6e78cb8a88922859458f3c             3195 main/binary-amd64/Packages
+ 8ce1365d89c254969178e6e91474dbdf1127fd226062352beadb987fe4fbffd5aac92d31979945428fa17c0b3b3e46dc1c78407f4c6380e64777847a76b1baa3             1111 main/binary-amd64/Packages.gz
+ cfa1dfbe6200c0a917cf33e3a064a72d00770da1c65f61a4026f2ce704665e57a5f6c0dcc8cf3c49b6480a9a77e142664d65ee08235f0eb342f561e2cbfb4947             1156 main/binary-amd64/Packages.xz
