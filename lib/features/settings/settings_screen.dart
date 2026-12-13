@@ -12,6 +12,7 @@ import '../../app_scope.dart';
 import '../export/export_dialog.dart';
 import '../import/soulkyn_chat_dialog.dart';
 import '../phone/phone_settings.dart';
+import '../telegram/telegram_settings.dart';
 import '../../data/core_rules.dart';
 import '../../data/desk/desk_files.dart';
 import '../../data/desk/pictures.dart';
@@ -20,6 +21,7 @@ import '../../data/settings.dart';
 import '../../services/avatar_video.dart';
 import '../../services/folder_service.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 import '../../theme/glass_popover.dart';
 import '../../services/changelog.dart';
 import '../../services/updater.dart';
@@ -283,7 +285,11 @@ class SettingsScreenState extends State<SettingsScreen> {
                       onChanged: (v) => setState(() => _draft = v),
                     ),
                   ]),
-                  _page(const [ConnectionsSettings(), PhoneSettings()]),
+                  _page(const [
+                    ConnectionsSettings(),
+                    PhoneSettings(),
+                    TelegramSettings(),
+                  ]),
                   _page(const [
                     SettingsSection('Encryption'),
                     EncryptionSettings(),
@@ -961,7 +967,15 @@ class _Poke extends StatelessWidget {
   final AppSettings value;
   final ValueChanged<AppSettings> onChanged;
 
-  static const _hours = [0, 1, 2, 3, 6, 12];
+  static const _after = [0, 30, 60, 120, 180, 360, 720];
+  static const _again = [0, 30, 60, 120, 180, 360];
+  static const _caps = [3, 6, 12, 24, 0];
+
+  static String _span(int m) => m < 60
+      ? '$m minutes'
+      : m == 60
+      ? '1 hour'
+      : '${m ~/ 60} hours';
 
   /// The pickers at the end of the rows here and in [_Background], one width
   /// so they line up.
@@ -986,9 +1000,8 @@ class _Poke extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final name = value.companionName;
-    final on = value.pokeAfterHours > 0;
+    final on = value.pokeAfterMinutes > 0;
     final text = TextStyle(color: context.palette.text);
-    final muted = TextStyle(fontSize: 12, color: context.palette.textMuted);
     final allDay = [for (var h = 0; h < 24; h++) h];
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1002,14 +1015,12 @@ class _Poke extends StatelessWidget {
             ),
             _dropdown(
               context,
-              _hours.contains(value.pokeAfterHours) ? value.pokeAfterHours : 3,
-              _hours,
-              (h) => switch (h) {
-                0 => 'Never',
-                1 => 'After 1 hour',
-                _ => 'After $h hours',
-              },
-              (h) => onChanged(value.copyWith(pokeAfterHours: h)),
+              _after.contains(value.pokeAfterMinutes)
+                  ? value.pokeAfterMinutes
+                  : 180,
+              _after,
+              (m) => m == 0 ? 'Never' : 'After ${_span(m)}',
+              (m) => onChanged(value.copyWith(pokeAfterMinutes: m)),
               minWidth: pickerWidth,
             ),
             const SizedBox(width: 8),
@@ -1023,17 +1034,51 @@ class _Poke extends StatelessWidget {
           ],
         ),
         if (on) ...[
-          SwitchListTile(
-            contentPadding: EdgeInsets.zero,
-            value: value.pokeRepeat,
-            onChanged: (v) => onChanged(value.copyWith(pokeRepeat: v)),
-            title: const Text('Keep poking while I\'m away'),
-            subtitle: Text(
-              value.pokeRepeat
-                  ? 'Again after every quiet spell, until you write.'
-                  : 'Once, then $name waits for you to write.',
-              style: muted,
-            ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: Text('If you don\'t answer, $name writes', style: text),
+              ),
+              _dropdown(
+                context,
+                _again.contains(value.pokeAgainMinutes)
+                    ? value.pokeAgainMinutes
+                    : 0,
+                _again,
+                (m) => m == 0 ? 'Not again' : 'Again every ${_span(m)}',
+                (m) => onChanged(value.copyWith(pokeAgainMinutes: m)),
+                minWidth: pickerWidth,
+              ),
+              const SizedBox(width: 8),
+              InfoIcon(
+                message:
+                    'Keeps reaching out while you\'re away, a little sooner '
+                    'or later each time so it feels natural. "Not again" '
+                    'means one poke, then $name waits for you to write.',
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(child: Text('At most', style: text)),
+              _dropdown(
+                context,
+                _caps.contains(value.pokeDailyCap) ? value.pokeDailyCap : 6,
+                _caps,
+                (c) => c == 0 ? 'No limit' : '$c pokes a day',
+                (c) => onChanged(value.copyWith(pokeDailyCap: c)),
+                minWidth: pickerWidth,
+              ),
+              const SizedBox(width: 8),
+              const InfoIcon(
+                message:
+                    'Each poke is a reply from the brain, so this also caps '
+                    'how often it runs (and what a paid server costs) while '
+                    'you\'re away.',
+              ),
+            ],
           ),
           const SizedBox(height: 4),
           Row(
@@ -1475,12 +1520,14 @@ class _Orb extends StatelessWidget {
         ],
       ),
       // A soft shine, so it reads as a sphere rather than a flat dot.
-      foregroundDecoration: const BoxDecoration(
-        shape: BoxShape.circle,
-        gradient: RadialGradient(
-          center: Alignment(-0.4, -0.5),
-          radius: 0.55,
-          colors: [Color(0x80FFFFFF), Color(0x00FFFFFF)],
+      foregroundDecoration: const BakedDecoration(
+        BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: RadialGradient(
+            center: Alignment(-0.4, -0.5),
+            radius: 0.55,
+            colors: [Color(0x80FFFFFF), Color(0x00FFFFFF)],
+          ),
         ),
       ),
       child: ClipOval(
@@ -1489,14 +1536,16 @@ class _Orb extends StatelessWidget {
           children: [
             for (var i = 0; i < glows.length && i < _spots.length; i++)
               DecoratedBox(
-                decoration: BoxDecoration(
-                  gradient: RadialGradient(
-                    center: _spots[i],
-                    radius: 0.6,
-                    colors: [
-                      Color(glows[i]).withValues(alpha: 0.95),
-                      Color(glows[i]).withValues(alpha: 0),
-                    ],
+                decoration: BakedDecoration(
+                  BoxDecoration(
+                    gradient: RadialGradient(
+                      center: _spots[i],
+                      radius: 0.6,
+                      colors: [
+                        Color(glows[i]).withValues(alpha: 0.95),
+                        Color(glows[i]).withValues(alpha: 0),
+                      ],
+                    ),
                   ),
                 ),
               ),

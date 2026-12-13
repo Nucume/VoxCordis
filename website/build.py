@@ -13,14 +13,12 @@ os.makedirs(OUT, exist_ok=True)
 
 DISCORD = 'https://discord.gg/hJCzp7tVaT'
 X = 'https://x.com/VoxCordisAI'
-REDDIT = 'https://www.reddit.com/r/VoxCordis/'
 GH = 'https://github.com/Nucume/VoxCordis'
 MINI = '<svg class="logo" viewBox="110 125 780 750" aria-hidden="true"><g class="mini"><use href="#vc-lines" style="stroke:var(--vs,url(#vc-g));fill:var(--vs,url(#vc-g))"/><use href="#vc-lines" style="stroke:var(--vd,url(#vc-d));fill:var(--vd,url(#vc-d))"/></g></svg>'
 SPRITE = f'<svg width="0" height="0" style="position:absolute" aria-hidden="true">{rd("defs.svgfrag")}</svg>'
 I = {
  'discord': '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="M19.5 5.5A16 16 0 0 0 15.6 4.3l-.5 1a15 15 0 0 0-6.2 0l-.5-1a16 16 0 0 0-3.9 1.2C2 9.2 1.4 12.8 1.7 16.4a16 16 0 0 0 4.8 2.4l1-1.6a10 10 0 0 1-1.6-.8l.4-.3a11.5 11.5 0 0 0 11.4 0l.4.3a10 10 0 0 1-1.6.8l1 1.6a16 16 0 0 0 4.8-2.4c.4-4.2-.6-7.8-2.9-10.9zM8.7 14.2c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2zm6.6 0c-1 0-1.8-.9-1.8-2s.8-2 1.8-2 1.8.9 1.8 2-.8 2-1.8 2z"/></svg>',
  'x': '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>',
- 'reddit': '<svg viewBox="0 0 24 24" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><ellipse cx="12" cy="14.6" rx="8" ry="5.6"/><path d="M12 9l1.4-4.6 4.1 1"/><circle cx="19" cy="5.4" r="1.5"/><path d="M6 10.4a1.9 1.9 0 1 0-1.9 2.4M18 10.4a1.9 1.9 0 1 1 1.9 2.4"/><path d="M9 17.2c1.8 1 4.2 1 6 0"/></g><circle cx="9" cy="13.8" r="1.3" fill="currentColor"/><circle cx="15" cy="13.8" r="1.3" fill="currentColor"/></svg>',
  'github': '<svg viewBox="0 0 16 16" aria-hidden="true"><path fill="currentColor" d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>',
  'win': '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M3 5.5 10.5 4.4v7H3zm0 13L10.5 19.6v-7H3zm8.5 1.2L21 21v-8.4h-9.5zm0-15.4L21 3v8.4h-9.5z"/></svg>',
  'linux': '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" d="M12 2.5c-2.6 0-3.6 2.4-3.4 5 .1 1.5-.4 2.5-1.6 4.2C5.6 13.6 4.6 16 5.6 18c-1 .5-1.8 1.4-1 2.2.9.9 3 .3 4.2 1 1.2.7 2.2.4 3.2-.5 1 .9 2 1.2 3.2.5 1.2-.7 3.3-.1 4.2-1 .8-.8 0-1.7-1-2.2 1-2-0-4.4-1.4-6.3-1.2-1.7-1.7-2.7-1.6-4.2.2-2.6-.8-5-3.4-5z"/><circle cx="10.4" cy="7" r=".9" fill="currentColor"/><circle cx="13.6" cy="7" r=".9" fill="currentColor"/></svg>',
@@ -35,7 +33,7 @@ I = {
 NAV = [('#tour', 'Meet Voxette'), ('#voces', 'Voces Mundi'), ('#private', 'Privacy'), ('#download', 'Download'), ('#faq', 'FAQ')]
 NAVLINKS = ''.join(f'<a href="{h}">{t}</a>' for h, t in NAV)
 SOCIALS = ('<div class="socials">' + ''.join(f'<a href="{u}" aria-label="{n}" title="{n}">{I[k]}</a>' for n, u, k in
-           [('Discord', DISCORD, 'discord'), ('X', X, 'x'), ('Reddit', REDDIT, 'reddit'), ('GitHub', GH, 'github')]) + '</div>')
+           [('Discord', DISCORD, 'discord'), ('X', X, 'x'), ('GitHub', GH, 'github')]) + '</div>')
 # the theme and Colorway menu, top right: System / Light / Dark and the app's Colorways as orbs
 CHEVRON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" d="m6 9 6 6 6-6"/></svg>'
 LOOK = ('<div class="lookm"><button type="button" class="lookbtn" aria-haspopup="true" aria-expanded="false" aria-label="Theme and Colorway"><i class="orb" data-orb-now></i>' + CHEVRON + '</button>'

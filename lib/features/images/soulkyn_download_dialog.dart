@@ -9,6 +9,7 @@ import '../../services/import/soulkyn_gallery.dart';
 import '../../services/import/soulkyn_link.dart';
 import '../../services/import/soulkyn_media.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// Asks for a Kyn's link and saves every picture and video in its Soulkyn
 /// gallery into [into], the companion's `images/` unless setup passes a
@@ -236,7 +237,7 @@ class _SoulkynDownloadDialogState extends State<_SoulkynDownloadDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const LinearProgressIndicator(),
+          const CalmBar(),
           const SizedBox(height: 12),
           ValueListenableBuilder<String>(
             valueListenable: _gallery?.status ?? ValueNotifier(''),
@@ -259,7 +260,7 @@ class _SoulkynDownloadDialogState extends State<_SoulkynDownloadDialog> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          LinearProgressIndicator(
+          CalmBar(
             value: progress == null || progress.total == 0
                 ? (_stage == _Stage.done ? 1 : null)
                 : progress.done / progress.total,

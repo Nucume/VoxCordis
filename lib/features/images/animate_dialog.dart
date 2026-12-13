@@ -6,6 +6,7 @@ import '../../services/images/image_catalog.dart';
 import '../../services/runtime/gpu_info.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 
 /// What the human chose to make a clip from a picture.
 typedef AnimateChoice = ({String prompt, int seconds, String modelId});
@@ -447,7 +448,7 @@ class _GlassButtonState extends State<_GlassButton> {
                     ? const SizedBox(
                         width: 16,
                         height: 16,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CalmSpinner(strokeWidth: 2),
                       )
                     : Icon(widget.icon, size: 18, color: palette.text),
                 const SizedBox(width: 10),

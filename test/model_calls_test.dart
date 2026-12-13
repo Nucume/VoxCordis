@@ -161,6 +161,52 @@ void main() {
     expect(runtime.busy, isFalse);
   });
 
+  test('a stream that runs out of room says so, thinking counted', () async {
+    final (server, requests) = await _server((res) async {
+      String chunk(Map<String, Object?> delta, String? finish) =>
+          'data: ${jsonEncode({
+            'choices': [
+              {'delta': delta, 'finish_reason': finish},
+            ],
+          })}\n\n';
+      res
+        ..write(chunk({'reasoning_content': 'Let me think it over.'}, null))
+        ..write(chunk({'content': 'The rain fell. She tur'}, 'length'));
+      await res.close();
+    });
+    final (calls, runtime) = await _calls(server);
+    StreamEnd? end;
+    final text = await calls.stream('s', 'u', ended: (e) => end = e).join();
+    expect(text, 'The rain fell. She tur');
+    expect(end?.finish, 'length');
+    expect(end?.thought, 'Let me think it over.'.length);
+    // As much room as a companion reply, thinking included.
+    expect(requests.single['max_tokens'], ModelCalls.replyTokens);
+    expect(ModelCalls.replyTokens, greaterThanOrEqualTo(4096));
+    expect(runtime.busy, isFalse);
+  });
+
+  test('a stream that ends on its own reports a plain stop', () async {
+    final (server, _) = await _server((res) async {
+      res.write(
+        'data: ${jsonEncode({
+          'choices': [
+            {
+              'delta': {'content': 'Done.'},
+              'finish_reason': 'stop',
+            },
+          ],
+        })}\n\n',
+      );
+      await res.close();
+    });
+    final (calls, _) = await _calls(server);
+    StreamEnd? end;
+    await calls.stream('s', 'u', ended: (e) => end = e).drain<void>();
+    expect(end?.finish, 'stop');
+    expect(end?.thought, 0);
+  });
+
   test('a stream that keeps dropping ends in an error', () async {
     final (server, requests) = await _server((res) => _drop(res, 'Half'));
     final (calls, runtime) = await _calls(server);

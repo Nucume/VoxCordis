@@ -17,9 +17,11 @@ import '../../services/voces/story_engine.dart';
 import '../../services/voces/story_session.dart';
 import '../../services/voces/story_export.dart';
 import '../../services/voces/story_notes.dart';
+import '../../widgets/calm_progress.dart';
 import 'story_text.dart';
 import 'world_update_dialog.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 import '../../theme/glass_popover.dart';
 import 'voces_editor.dart';
 import 'voces_home.dart';
@@ -519,16 +521,8 @@ class _StoryViewState extends State<StoryView> {
 
   /// Copies a story's character into Characters, for other worlds.
   Future<void> _saveToCharacters(String id) async {
-    final c = _engine!.world.cast[id];
-    if (c == null) return;
-    final taken = {
-      for (final x in widget.data.characters) x.name.toLowerCase(),
-    };
-    var name = c.name;
-    for (var n = 2; taken.contains(name.toLowerCase()); n++) {
-      name = '${c.name} $n';
-    }
-    final saved = await library.copyFromStory(_story, c, name: name);
+    final saved = await _s.saveToCharacters(id);
+    if (saved == null) return;
     await widget.data.reload();
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
@@ -649,7 +643,7 @@ class _StoryViewState extends State<StoryView> {
                       const SizedBox(
                         width: 14,
                         height: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CalmSpinner(strokeWidth: 2),
                       ),
                       const SizedBox(width: 10),
                       Text(
@@ -745,43 +739,52 @@ class _StoryViewState extends State<StoryView> {
     if (_busy) return;
     final title = await _askTitle('${_story.title} (branch)');
     if (title == null || !mounted) return;
-    final services = _services;
     final host = context.getInheritedWidgetOfExactType<VocesEditorHost>();
-    final copy = await library.branchStory(_story, title: title);
-    final log = await services.openStoryLog(copy.id);
-    try {
-      final upTo = [
-        for (final t in _turns)
-          if (t.id >= 0 && t.id <= at.id) t,
-      ];
-      for (final t in upTo) {
-        await log.add(
-          t.kind,
-          t.text,
-          speakerId: t.speakerId,
-          speaker: t.speaker,
-          now: t.ts,
-        );
-      }
-      await log.setState('story', _state.toJson());
-      final saved = await library.saveStory(
-        copy.copyWith(turns: upTo.where((t) => !t.kind.aside).length),
-      );
-      await widget.data.reload();
-      if (!mounted) return;
-      if (host == null) {
-        _say('"${saved.title}" is with your stories.');
-        return;
-      }
-      widget.done(null);
-      unawaited(
-        host.open<void>(
-          (done) => StoryView(data: widget.data, story: saved, done: done),
-        ),
-      );
-    } finally {
-      await log.close();
+    final saved = await _s.branch(at, title: title);
+    await widget.data.reload();
+    if (!mounted) return;
+    if (host == null) {
+      _say('"${saved.title}" is with your stories.');
+      return;
     }
+    widget.done(null);
+    unawaited(
+      host.open<void>(
+        (done) => StoryView(data: widget.data, story: saved, done: done),
+      ),
+    );
+  }
+
+  Future<void> _rename() async {
+    final c = TextEditingController(text: _story.title);
+    final title = await showDialog<String>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Rename story'),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: c,
+            autofocus: true,
+            decoration: const InputDecoration(labelText: 'Title'),
+            onSubmitted: (v) => Navigator.pop(context, v.trim()),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, c.text.trim()),
+            child: const Text('Rename'),
+          ),
+        ],
+      ),
+    ).whenComplete(c.dispose);
+    if (title == null || title.isEmpty || !mounted) return;
+    await _s.rename(title);
+    await widget.data.reload();
   }
 
   Future<String?> _askTitle(String start) {
@@ -990,7 +993,7 @@ class _StoryViewState extends State<StoryView> {
       );
     }
     final engine = _engine;
-    if (engine == null) return const Center(child: CircularProgressIndicator());
+    if (engine == null) return const Center(child: CalmSpinner());
     return CallbackShortcuts(
       bindings: {
         const SingleActivator(LogicalKeyboardKey.escape): () {
@@ -1146,6 +1149,7 @@ class _StoryViewState extends State<StoryView> {
                 );
                 _drawScene(last);
               }
+              if (v == 'rename') _rename();
               if (v == 'delete') _delete();
             },
             itemBuilder: (_) => [
@@ -1179,6 +1183,7 @@ class _StoryViewState extends State<StoryView> {
                 value: 'update',
                 child: Text('Update from the world'),
               ),
+              const PopupMenuItem(value: 'rename', child: Text('Rename story')),
               const PopupMenuItem(value: 'delete', child: Text('Delete story')),
             ],
           ),
@@ -1876,7 +1881,7 @@ class _StorySide extends StatelessWidget {
                       padding: EdgeInsets.all(8),
                       child: SizedBox.square(
                         dimension: 14,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CalmSpinner(strokeWidth: 2),
                       ),
                     )
                   else
@@ -1908,7 +1913,7 @@ class _StorySide extends StatelessWidget {
                 padding: EdgeInsets.all(8),
                 child: SizedBox.square(
                   dimension: 14,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 ),
               )
             else
@@ -2125,6 +2130,10 @@ class _StorySide extends StatelessWidget {
 
 /// A picture behind the story, dimmed and softened so the turns stay easy
 /// to read.
+///
+/// Softened and dimmed once into a picture ([BakedPaint]): a blur filter
+/// redid its passes over the whole window on every frame, each keystroke
+/// and streamed word included.
 class _Backdrop extends StatelessWidget {
   const _Backdrop({required this.file, required this.background});
 
@@ -2134,36 +2143,95 @@ class _Backdrop extends StatelessWidget {
   @override
   Widget build(BuildContext context) => AnimatedSwitcher(
     duration: const Duration(milliseconds: 600),
-    child: Stack(
+    child: _SoftPicture(
       key: ValueKey(file.path),
-      fit: StackFit.expand,
-      children: [
-        ImageFiltered(
-          imageFilter: ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3),
-          child: Opacity(
-            opacity: 0.22,
-            child: Image.file(
-              file,
-              fit: BoxFit.cover,
-              // Blurred and faint, so it never needs its full size.
-              cacheWidth: 1280,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
-            ),
-          ),
-        ),
-        DecoratedBox(
-          decoration: BoxDecoration(
-            gradient: LinearGradient(
+      file: file,
+      background: background,
+    ),
+  );
+}
+
+class _SoftPicture extends StatefulWidget {
+  const _SoftPicture({super.key, required this.file, required this.background});
+
+  final File file;
+  final Color background;
+
+  @override
+  State<_SoftPicture> createState() => _SoftPictureState();
+}
+
+class _SoftPictureState extends State<_SoftPicture> {
+  ImageStream? _stream;
+  late final _listener = ImageStreamListener(
+    (info, _) {
+      if (!mounted) return info.dispose();
+      setState(() {
+        _image?.dispose();
+        _image = info;
+      });
+    },
+    // A missing or broken file: only the shading.
+    onError: (_, _) {},
+  );
+  ImageInfo? _image;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _stream?.removeListener(_listener);
+    // Blurred and faint, so it never needs its full size.
+    _stream = ResizeImage(
+      FileImage(widget.file),
+      width: 1280,
+      policy: ResizeImagePolicy.fit,
+    ).resolve(createLocalImageConfiguration(context))..addListener(_listener);
+  }
+
+  @override
+  void dispose() {
+    _stream?.removeListener(_listener);
+    _image?.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final image = _image?.image;
+    return BakedPaint(
+      look: (identityHashCode(image), widget.background),
+      scale: 0.5,
+      paint: (canvas, size) {
+        final rect = Offset.zero & size;
+        if (image != null) {
+          canvas.saveLayer(
+            rect,
+            Paint()
+              ..imageFilter = ui.ImageFilter.blur(sigmaX: 3, sigmaY: 3)
+              ..color = const Color.fromRGBO(0, 0, 0, 0.22),
+          );
+          paintImage(
+            canvas: canvas,
+            rect: rect,
+            image: image,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+          );
+          canvas.restore();
+        }
+        canvas.drawRect(
+          rect,
+          Paint()
+            ..shader = LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               colors: [
-                background.withValues(alpha: 0.1),
-                background.withValues(alpha: 0.55),
+                widget.background.withValues(alpha: 0.1),
+                widget.background.withValues(alpha: 0.55),
               ],
-            ),
-          ),
-        ),
-      ],
-    ),
-  );
+            ).createShader(rect),
+        );
+      },
+    );
+  }
 }

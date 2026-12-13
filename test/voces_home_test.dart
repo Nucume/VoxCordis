@@ -19,6 +19,7 @@ import 'package:companion/services/runtime/runtime_controller.dart';
 import 'package:companion/services/secret_store.dart';
 import 'package:companion/shell/companion_switcher.dart';
 import 'package:companion/theme/app_theme.dart';
+import 'package:companion/widgets/calm_progress.dart';
 
 void main() {
   late Directory dir;
@@ -276,7 +277,7 @@ void main() {
     // The library loads from disk, outside the test's fake clock.
     for (
       var i = 0;
-      i < 200 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+      i < 200 && find.byType(CalmSpinner).evaluate().isNotEmpty;
       i++
     ) {
       await tester.runAsync(
@@ -488,7 +489,7 @@ void main() {
         );
         await tester.pump();
       }
-      if (find.byType(CircularProgressIndicator).evaluate().isEmpty) {
+      if (find.byType(CalmSpinner).evaluate().isEmpty) {
         await tester.pumpAndSettle();
       }
     }
@@ -499,9 +500,7 @@ void main() {
       }
     }
 
-    await until(
-      () => find.byType(CircularProgressIndicator).evaluate().isEmpty,
-    );
+    await until(() => find.byType(CalmSpinner).evaluate().isEmpty);
     await tester.tap(find.text('Ember Coast'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('Start a story'));
@@ -511,7 +510,12 @@ void main() {
     expect(find.textContaining('Haru · A stranger'), findsOneWidget);
     expect(find.text('Grimdark'), findsNothing); // not an 18+ world
     await tester.tap(find.text('Begin'));
-    await until(() => find.text('Haru (you)').evaluate().isNotEmpty);
+    // The side panel shows first; the opening is written a moment later.
+    await until(
+      () =>
+          find.text('Haru (you)').evaluate().isNotEmpty &&
+          find.textContaining('Rain drums on the planks').evaluate().isNotEmpty,
+    );
 
     expect(find.textContaining('Rain drums on the planks'), findsOneWidget);
     expect(find.text('The rainy quay'), findsOneWidget); // where

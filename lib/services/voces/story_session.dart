@@ -14,6 +14,7 @@ import '../images/image_engine.dart';
 import '../images/picture_info.dart';
 import '../images/sd_runtime.dart';
 import '../logs/app_log.dart';
+import '../model_calls.dart' show StreamEnd;
 import 'chat_import.dart';
 import 'describer.dart';
 import 'guests.dart';
@@ -728,12 +729,14 @@ class StorySession extends ChangeNotifier {
     final finished = Completer<bool>();
     _streamDone = finished;
     Object? failed;
+    StreamEnd? end;
     _stream = _services.models
         .stream(
           prompt.system,
           prompt.user,
           stop: prompt.stop,
           what: speaker == null ? 'A narrator turn' : 'A character turn',
+          ended: (e) => end = e,
           // The model stopped and was started again: the turn is written
           // from its start.
           again: () {
@@ -763,6 +766,24 @@ class StorySession extends ChangeNotifier {
     writing.clear();
     _changed();
     if (failed != null) say('The model stopped: ${short(failed!)}');
+    if (end?.finish == 'length') {
+      // Out of room: what ends mid-sentence is let go, and the human told.
+      final name = en.nameOf(speaker);
+      if (text.isEmpty) {
+        say(
+          end!.thought > 0
+              ? '$name used up the room for this reply while thinking. '
+                    'Try again.'
+              : '$name ran out of room before writing anything. Try again.',
+        );
+      } else {
+        text = StoryEngine.toLastSentence(text);
+        say(
+          '$name\'s reply ran out of room, so it ends at the last full '
+          'sentence.',
+        );
+      }
+    }
     if (speaker == null) {
       final split = StoryEngine.splitPlace(text);
       if (split.place != null) await _setPlace(split.place!);
@@ -1007,6 +1028,61 @@ class StorySession extends ChangeNotifier {
     _changed();
     unawaited(refreshGuests());
   }
+
+  /// Gives the story a new [title].
+  Future<void> rename(String title) async {
+    title = title.trim();
+    if (title.isEmpty || title == story.title) return;
+    story = await library.saveStory(story.copyWith(title: title));
+    _changed();
+  }
+
+  /// A new story that goes on from [at]: everything up to it copied, with
+  /// the story's state as it is now. This story stays as it is.
+  Future<StorySave> branch(StoryTurn at, {required String title}) async {
+    final copy = await library.branchStory(story, title: title);
+    final log = await _services.openStoryLog(copy.id);
+    try {
+      final upTo = [
+        for (final t in turns)
+          if (t.id >= 0 && t.id <= at.id) t,
+      ];
+      for (final t in upTo) {
+        await log.add(
+          t.kind,
+          t.text,
+          speakerId: t.speakerId,
+          speaker: t.speaker,
+          now: t.ts,
+        );
+      }
+      await log.setState('story', state.toJson());
+      return await library.saveStory(
+        copy.copyWith(turns: upTo.where((t) => !t.kind.aside).length),
+      );
+    } finally {
+      await log.close();
+    }
+  }
+
+  /// Copies [id] of the story's cast into Characters, for other worlds,
+  /// under a name no character has yet ("Mira 2"). Null when they're not
+  /// in the story.
+  Future<VocesCharacter?> saveToCharacters(String id) async {
+    final c = engine?.world.cast[id];
+    if (c == null) return null;
+    final taken = {
+      for (final x in await library.characters()) x.name.toLowerCase(),
+    };
+    var name = c.name;
+    for (var n = 2; taken.contains(name.toLowerCase()); n++) {
+      name = '${c.name} $n';
+    }
+    return library.copyFromStory(story, c, name: name);
+  }
+
+  /// The turn with [id], or null.
+  StoryTurn? turn(int id) => turns.where((t) => t.id == id).firstOrNull;
 
   /// Deletes the whole story, for good.
   Future<void> deleteStory() async {

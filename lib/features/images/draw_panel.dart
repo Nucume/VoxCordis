@@ -12,6 +12,7 @@ import '../../services/images/image_engine.dart';
 import '../../services/images/sd_runtime.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 import 'draw_presets.dart';
 import 'lora_grid.dart';
 import 'resizable_field.dart';
@@ -829,9 +830,7 @@ class _DrawPanelState extends State<DrawPanel> {
           ),
           if (job != null) ...[
             const SizedBox(height: 10),
-            LinearProgressIndicator(
-              value: progress == null || progress == 0 ? null : progress,
-            ),
+            CalmBar(value: progress == null || progress == 0 ? null : progress),
             const SizedBox(height: 4),
             Row(
               children: [

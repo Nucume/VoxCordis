@@ -1,8 +1,11 @@
 import 'dart:math';
+import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
 
 import '../theme/app_theme.dart';
+import '../theme/baked_paint.dart';
+import 'calm_progress.dart';
 
 /// The bar every download uses: a thick accent gradient with a light sweep
 /// over it, the percentage under it on the left and the time left on the
@@ -19,31 +22,29 @@ class DownloadBar extends StatefulWidget {
   State<DownloadBar> createState() => _DownloadBarState();
 }
 
-class _DownloadBarState extends State<DownloadBar>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _motion = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1800),
-  );
+class _DownloadBarState extends State<DownloadBar> with CalmTicks {
   final _samples = <(int, double)>[]; // (ms, progress)
   final _clock = Stopwatch()..start();
-  bool _animate = true;
+
+  /// The fill and the light over it, drawn once: a gradient drawn afresh
+  /// costs the graphics card several passes on every step of the sweep,
+  /// and a download can run for many minutes.
+  final _fill = PictureCache();
+  final _shine = PictureCache();
+
+  /// Seconds for the light (or, with no size yet, the bar) to go across.
+  static const _period = 1.8;
+
+  @override
+  int get fps => 15;
+
+  @override
+  bool get ticking => !MediaQuery.disableAnimationsOf(context);
 
   @override
   void initState() {
     super.initState();
     _note();
-  }
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    _animate = !MediaQuery.disableAnimationsOf(context);
-    if (_animate && !_motion.isAnimating) {
-      _motion.repeat();
-    } else if (!_animate) {
-      _motion.stop();
-    }
   }
 
   @override
@@ -54,7 +55,8 @@ class _DownloadBarState extends State<DownloadBar>
 
   @override
   void dispose() {
-    _motion.dispose();
+    _fill.dispose();
+    _shine.dispose();
     super.dispose();
   }
 
@@ -105,16 +107,15 @@ class _DownloadBarState extends State<DownloadBar>
       children: [
         SizedBox(
           height: 12,
-          child: AnimatedBuilder(
-            animation: _motion,
-            builder: (context, _) => CustomPaint(
-              painter: _BarPainter(
-                value: p,
-                phase: _motion.value,
-                animate: _animate,
-                accent: scheme.primary,
-                track: scheme.onSurface.withValues(alpha: 0.12),
-              ),
+          child: CustomPaint(
+            painter: _BarPainter(
+              value: p,
+              phase: seconds / _period % 1,
+              animate: ticking,
+              accent: scheme.primary,
+              track: scheme.onSurface.withValues(alpha: 0.12),
+              fill: _fill,
+              shine: _shine,
             ),
           ),
         ),
@@ -151,6 +152,8 @@ class _BarPainter extends CustomPainter {
     required this.animate,
     required this.accent,
     required this.track,
+    required this.fill,
+    required this.shine,
   });
 
   final double? value;
@@ -158,6 +161,42 @@ class _BarPainter extends CustomPainter {
   final bool animate;
   final Color accent;
   final Color track;
+  final PictureCache fill;
+  final PictureCache shine;
+
+  /// Both gradients run left to right only, so a small picture of each
+  /// stretched to the rect looks the same.
+  static const _baked = Size(96, 12);
+
+  ui.Image _fillImage() => fill.picture(
+    accent,
+    _baked,
+    (canvas, size) => canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [accent, _partner(accent)],
+        ).createShader(Offset.zero & size),
+    ),
+    scale: 1,
+  );
+
+  ui.Image _shineImage() => shine.picture(
+    'shine',
+    _baked,
+    (canvas, size) => canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0),
+            Colors.white.withValues(alpha: 0.5),
+            Colors.white.withValues(alpha: 0),
+          ],
+        ).createShader(Offset.zero & size),
+    ),
+    scale: 1,
+  );
 
   /// The accent's slightly lighter, slightly warmer neighbour, so the fill
   /// is a gradient in every Colorway (Haru's red ends in a lighter red, not
@@ -189,32 +228,19 @@ class _BarPainter extends CustomPainter {
       left = 0;
       right = max(size.height, size.width * value!);
     }
-    final fill = Rect.fromLTRB(left, 0, min(right, size.width), size.height);
+    final filled = Rect.fromLTRB(left, 0, min(right, size.width), size.height);
     canvas.save();
     canvas.clipRRect(full);
-    final fillShape = RRect.fromRectAndRadius(fill, r);
-    canvas.drawRRect(
-      fillShape,
-      Paint()
-        ..shader = LinearGradient(
-          colors: [accent, _partner(accent)],
-        ).createShader(fill),
-    );
+    final fillShape = RRect.fromRectAndRadius(filled, r);
+    canvas.clipRRect(fillShape);
+    PictureCache.draw(canvas, _fillImage(), filled);
     if (animate) {
-      canvas.clipRRect(fillShape);
-      final w = max(40.0, fill.width * 0.5);
-      final x = fill.left - w + (fill.width + w) * phase;
-      final sweep = Rect.fromLTWH(x, 0, w, size.height);
-      canvas.drawRect(
-        sweep,
-        Paint()
-          ..shader = LinearGradient(
-            colors: [
-              Colors.white.withValues(alpha: 0),
-              Colors.white.withValues(alpha: 0.5),
-              Colors.white.withValues(alpha: 0),
-            ],
-          ).createShader(sweep),
+      final w = max(40.0, filled.width * 0.5);
+      final x = filled.left - w + (filled.width + w) * phase;
+      PictureCache.draw(
+        canvas,
+        _shineImage(),
+        Rect.fromLTWH(x, 0, w, size.height),
       );
     }
     canvas.restore();

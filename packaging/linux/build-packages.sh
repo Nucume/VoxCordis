@@ -36,7 +36,8 @@ mkdir -p "$tree/usr/lib/voxcordis" "$tree/usr/bin" \
   "$tree/usr/share/icons/hicolor/256x256/apps"
 cp -a "$bundle/." "$tree/usr/lib/voxcordis/"
 cp "$here/com.nucume.voxcordis.desktop" "$tree/usr/share/applications/"
-cp "$here/com.nucume.voxcordis.metainfo.xml" "$tree/usr/share/metainfo/"
+"$here/write-metainfo.sh" "$version" \
+  "$tree/usr/share/metainfo/com.nucume.voxcordis.metainfo.xml"
 cp "$icons/app_icon_256.png" \
   "$tree/usr/share/icons/hicolor/256x256/apps/com.nucume.voxcordis.png"
 ln -s ../lib/voxcordis/voxcordisai "$tree/usr/bin/voxcordis"

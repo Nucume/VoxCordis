@@ -17,7 +17,7 @@ mkdir -p "$appdir/usr/lib/voxcordis" "$appdir/usr/share/applications" \
 cp -a "$bundle/." "$appdir/usr/lib/voxcordis/"
 cp "$here/com.nucume.voxcordis.desktop" "$appdir/usr/share/applications/"
 cp "$here/com.nucume.voxcordis.desktop" "$appdir/"
-cp "$here/com.nucume.voxcordis.metainfo.xml" "$appdir/usr/share/metainfo/com.nucume.voxcordis.appdata.xml"
+"$here/write-metainfo.sh" "$version" "$appdir/usr/share/metainfo/com.nucume.voxcordis.appdata.xml"
 cp "$icons/app_icon_256.png" "$appdir/usr/share/icons/hicolor/256x256/apps/com.nucume.voxcordis.png"
 cp "$icons/app_icon_256.png" "$appdir/com.nucume.voxcordis.png"
 cp "$icons/app_icon_256.png" "$appdir/.DirIcon"

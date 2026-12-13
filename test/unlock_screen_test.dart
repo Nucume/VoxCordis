@@ -9,6 +9,7 @@ import 'package:companion/data/database.dart';
 import 'package:companion/data/database_key.dart';
 import 'package:companion/features/unlock/unlock_app.dart';
 import 'package:companion/services/secret_store.dart';
+import 'package:companion/widgets/calm_progress.dart';
 
 void main() {
   testWidgets('asks for the key and opens with the right one', (tester) async {
@@ -100,7 +101,7 @@ void main() {
       await tester.pump(retryEvery);
       expect(key.looks, hasLength(1));
       expect(fieldReady(tester), isTrue);
-      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.byType(CalmSpinner), findsNothing);
 
       key.looks.single.complete(false);
       await tester.pump();

@@ -5,6 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 import 'package:companion/data/voces/voces_library.dart';
+import 'package:companion/data/voces/voces_models.dart';
 import 'package:companion/services/import/scenario_split.dart';
 import 'package:companion/services/import/voces_import.dart';
 
@@ -71,6 +72,10 @@ void main() {
                 'background_story':
                     '$_scenario\n## Old history\n${'The coast burned once. ' * 120}',
                 'location': ['Ember Coast'],
+                'chat_examples': [
+                  '*Rain hammers the deck.* "Hold fast," Mira says.',
+                  '📍 The hold — night',
+                ],
               },
             },
           },
@@ -85,11 +90,19 @@ void main() {
     expect(world.world!.setting, contains('Places: Ember Coast'));
     expect(world.cast.map((c) => c.name), ['Mira Vane', 'Tomas']);
     expect(world.lorebook!.name, 'The Gull lore');
+    // The card's chat examples become the world's own, one each, and stay
+    // out of the setting.
+    expect(world.world!.chatExamples, [
+      '*Rain hammers the deck.* "Hold fast," Mira says.',
+      '📍 The hold — night',
+    ]);
+    expect(world.world!.setting, isNot(contains('Rain hammers')));
 
     final lib = VocesLibrary.inside(dir.path);
     final saved = await VocesImport.save(world, lib);
     final w = (await lib.worlds()).single;
     expect(w.narratorLed, isTrue);
+    expect(w.chatExamples.first, contains('Hold fast'));
     expect(w.castIds, [for (final c in saved.cast) c.id]);
     expect(w.lorebookIds, [saved.lorebook!.id]);
     expect((await lib.characters()).length, 2);
@@ -116,5 +129,26 @@ void main() {
     expect(world.world!.setting, contains('Hollow Deep'));
     expect(world.world!.setting, contains('stands at the gate'));
     expect(world.world!.openings.single.text, contains('creaks open'));
+  });
+
+  test('chat examples are saved, and cut for the narrator', () {
+    final w = VocesWorld(
+      id: 'w',
+      name: 'W',
+      chatExamples: ['a' * 1200, '  ', ' second '],
+    );
+    final back = VocesWorld.fromJson(jsonDecode(jsonEncode(w.toJson())) as Map);
+    // Blank entries aren't kept.
+    expect(back.chatExamples, ['a' * 1200, 'second']);
+    // Blanks drop out, and each one is cut at 900 characters.
+    expect(w.promptExamples, ['a' * VocesWorld.maxExampleChars, 'second']);
+    // Worlds without any write nothing.
+    expect(
+      const VocesWorld(id: 'a', name: 'A').toJson(),
+      isNot(contains('chatExamples')),
+    );
+    // A world saved while it was one text box still loads.
+    final old = VocesWorld.fromJson({'id': 'o', 'chatExamples': 'one box'});
+    expect(old.chatExamples, ['one box']);
   });
 }

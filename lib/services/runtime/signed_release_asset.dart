@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../github.dart';
 import '../release_signature.dart';
 import '../updater.dart' show updateRepo;
 import 'download.dart';
@@ -80,6 +81,7 @@ Future<SignedAssetResult> installSignedReleaseAsset(
     }
     await downloads.create(recursive: true);
     final archive = File(p.join(downloads.path, asset));
+    GitHub.instance.download(Uri.parse(found.url), what);
     await downloadFile(
       client,
       Uri.parse(found.url),
@@ -111,9 +113,7 @@ Future<SignedAssetResult> installSignedReleaseAsset(
   }
 }
 
-/// GitHub asks every caller to say who it is; some of its servers refuse
-/// requests that don't.
-const _headers = {'User-Agent': 'VoxCordis'};
+const _headers = GitHub.headers;
 
 /// The newest signed [asset] of [repo], or why there is none.
 Future<(_Found?, String?)> _findSigned(
@@ -121,17 +121,17 @@ Future<(_Found?, String?)> _findSigned(
   String repo,
   String asset,
 ) async {
+  final gh = GitHub.instance;
   String apiWhy;
   try {
-    final res = await client.get(
+    final res = await gh.api(
+      client,
       Uri.parse('https://api.github.com/repos/$repo/releases?per_page=10'),
-      headers: {
-        ..._headers,
-        'Accept': 'application/vnd.github+json',
-        'X-GitHub-Api-Version': '2022-11-28',
-      },
+      why: asset,
     );
-    if (res.statusCode == 200) {
+    if (res == null) {
+      apiWhy = GitHub.pausedWhy((await gh.apiPausedUntil())!);
+    } else if (res.statusCode == 200) {
       final hit = newestSignedAsset(jsonDecode(res.body), asset);
       if (hit != null) {
         return (
@@ -144,8 +144,9 @@ Future<(_Found?, String?)> _findSigned(
         );
       }
       return (null, 'no recent release of $repo has a signed $asset yet.');
+    } else {
+      apiWhy = _apiRefusal(res);
     }
-    apiWhy = _apiRefusal(res);
   } on Object catch (e) {
     apiWhy = 'the GitHub API could not be reached ($e)';
   }
@@ -153,9 +154,10 @@ Future<(_Found?, String?)> _findSigned(
   // The API said no: try the releases feed and the plain download links.
   List<String> tags;
   try {
-    final feed = await client.get(
+    final feed = await gh.web(
+      client,
       Uri.parse('https://github.com/$repo/releases.atom'),
-      headers: _headers,
+      why: 'the releases with $asset',
     );
     if (feed.statusCode != 200) {
       return (
@@ -170,7 +172,12 @@ Future<(_Found?, String?)> _findSigned(
   for (final tag in tags) {
     final base = 'https://github.com/$repo/releases/download/$tag/$asset';
     try {
-      final head = await client.head(Uri.parse('$base.sig'), headers: _headers);
+      final head = await gh.web(
+        client,
+        Uri.parse('$base.sig'),
+        why: 'whether $tag has $asset',
+        method: 'HEAD',
+      );
       if (head.statusCode == 200) {
         return ((url: base, sigUrl: '$base.sig', sha: null), null);
       }
@@ -194,7 +201,7 @@ String _apiRefusal(http.Response res) {
     final reset = int.tryParse(res.headers['x-ratelimit-reset'] ?? '');
     final at = reset == null
         ? ''
-        : ' until ${DateTime.fromMillisecondsSinceEpoch(reset * 1000).toLocal().toIso8601String().substring(11, 16)}';
+        : ' until ${GitHub.clock(DateTime.fromMillisecondsSinceEpoch(reset * 1000))}';
     return 'GitHub\'s API limit of 60 calls an hour is used up for this '
         'internet address$at (HTTP ${res.statusCode})';
   }

@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../app_scope.dart';
 import '../../data/skills/skills.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// The companion's skills: turn them on and off, read and change them,
 /// write new ones or import them (Claude skills work as they are).
@@ -193,7 +194,7 @@ class _SkillsScreenState extends State<SkillsScreen> {
         ),
         const SizedBox(height: 16),
         if (_loading)
-          const Center(child: CircularProgressIndicator())
+          const Center(child: CalmSpinner())
         else if (folder == null)
           Text(
             'Finish setting up $name first.',

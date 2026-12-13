@@ -15,11 +15,15 @@ import '../../services/import/avatar_download.dart';
 import '../../services/import/imported_character.dart';
 import '../../services/import/voces_import.dart';
 import '../../services/voces/chat_import.dart';
+import '../../widgets/calm_progress.dart';
 import '../import/soulkyn_chat_dialog.dart' show readSoulkynChat;
+import '../../services/import/backstory_import.dart';
+import 'backstory_dialog.dart';
 import 'chat_import_dialog.dart';
 import 'story_view.dart' show playStory;
 import '../../shell/companion_switcher.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 import 'characters_view.dart';
 import 'lorebooks_view.dart';
 import 'voces_editor.dart';
@@ -219,10 +223,17 @@ class _VocesHomeState extends State<VocesHome> {
       VocesLibrary.inside(root),
       mature: () => settings.value.vocesMature,
     )..reload();
+    _changed = AppScope.of(context).vocesChanged..addListener(_reload);
   }
+
+  ValueNotifier<int>? _changed;
+
+  /// A phone changed the library.
+  void _reload() => unawaited(_data?.reload());
 
   @override
   void dispose() {
+    _changed?.removeListener(_reload);
     _search.dispose();
     _data?.dispose();
     super.dispose();
@@ -262,6 +273,16 @@ class _VocesHomeState extends State<VocesHome> {
             ),
           ),
           SimpleDialogOption(
+            onPressed: () => Navigator.pop(context, 'text'),
+            child: const ListTile(
+              leading: Icon(Icons.notes_rounded),
+              title: Text('A backstory from text'),
+              subtitle: Text(
+                'Pasted or from a .txt file, as a new world or added to one',
+              ),
+            ),
+          ),
+          SimpleDialogOption(
             onPressed: () => Navigator.pop(context, 'chat'),
             child: const ListTile(
               leading: Icon(Icons.forum_outlined),
@@ -275,6 +296,7 @@ class _VocesHomeState extends State<VocesHome> {
     if (how == null || !mounted) return;
     final data = _data!;
     if (how == 'chat') return _importChat(data);
+    if (how == 'text') return _importText(data);
     try {
       VocesImported? read;
       if (how == 'file') {
@@ -317,6 +339,35 @@ class _VocesHomeState extends State<VocesHome> {
       ScaffoldMessenger.of(
         context,
       ).showSnackBar(SnackBar(content: Text(e.message)));
+    }
+  }
+
+  /// A backstory pasted as text: shows what it would add to a new world
+  /// or one that exists, then saves it.
+  Future<void> _importText(VocesData data) async {
+    final choice = await showBackstoryImport(
+      context,
+      worlds: data.worlds,
+      characterNames: {for (final c in data.characters) c.name.toLowerCase()},
+    );
+    if (choice == null || !mounted) return;
+    try {
+      final got = await BackstoryImport.apply(
+        choice.plan,
+        data.library,
+        into: choice.into,
+        newName: choice.newName,
+        adult: choice.adult,
+        peopleNames: choice.people,
+      );
+      await data.reload();
+      if (!mounted) return;
+      await _showImported(got);
+    } on Object catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('The backstory couldn\'t be imported: $e')),
+      );
     }
   }
 
@@ -733,9 +784,7 @@ class _VocesHomeState extends State<VocesHome> {
                           child: Material(
                             type: MaterialType.transparency,
                             child: !data.loaded
-                                ? const Center(
-                                    child: CircularProgressIndicator(),
-                                  )
+                                ? const Center(child: CalmSpinner())
                                 : AnimatedSwitcher(
                                     duration: const Duration(milliseconds: 220),
                                     child: _main(context, data),
@@ -828,12 +877,14 @@ class _VocesHomeState extends State<VocesHome> {
                 Container(
                   width: 40,
                   height: 40,
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(12),
-                    gradient: const LinearGradient(
-                      begin: Alignment.topLeft,
-                      end: Alignment.bottomRight,
-                      colors: vocesColors,
+                  decoration: BakedDecoration(
+                    BoxDecoration(
+                      borderRadius: BorderRadius.circular(12),
+                      gradient: const LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: vocesColors,
+                      ),
                     ),
                   ),
                   child: const Icon(Icons.public_rounded, color: Colors.white),

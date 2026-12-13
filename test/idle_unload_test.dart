@@ -69,4 +69,48 @@ void main() {
     expect(s.freeGpuWhenIdle, isTrue);
     expect(AppSettings.fromJson(const {}).freeGpuWhenIdle, isFalse);
   });
+
+  test(
+    'typing does not load a model again soon after it failed to load',
+    () async {
+      final tmp = await Directory.systemTemp.createTemp('idle');
+      addTearDown(() => tmp.delete(recursive: true));
+      var now = DateTime(2026, 12, 12, 16);
+      final runtime = RuntimeController(tmp, clock: () => now);
+      addTearDown(runtime.stop);
+      // A model that can't load (here: no file), freed while idle.
+      const s = AppSettings(modelPath: '/nowhere.gguf', freeGpuWhenIdle: true);
+
+      await expectLater(runtime.ensureReady(s), throwsA(anything));
+      expect(runtime.startAttempts, 1);
+
+      // Typing, once a second, for a while: no new tries.
+      for (var i = 0; i < 5; i++) {
+        now = now.add(const Duration(seconds: 1));
+        runtime.touch(s, warm: true);
+      }
+      await pumpEventQueue();
+      expect(runtime.startAttempts, 1);
+
+      // Another model (or span) is a fresh start. The start runs on real
+      // files, so wait for it to end (ensureReady joins a start that is
+      // already under way for the same model) rather than pump the queue.
+      final other = s.copyWith(contextSize: 16384);
+      runtime.touch(other, warm: true);
+      expect(runtime.startAttempts, 2);
+      await expectLater(runtime.ensureReady(other), throwsA(anything));
+      expect(runtime.startAttempts, 2);
+
+      // Later, typing tries the first one again.
+      now = now.add(RuntimeController.warmRetryAfter);
+      runtime.touch(s, warm: true);
+      expect(runtime.startAttempts, 3);
+      await expectLater(runtime.ensureReady(s), throwsA(anything));
+      expect(runtime.startAttempts, 3);
+
+      // Sending (ensureReady) always tries at once.
+      await expectLater(runtime.ensureReady(s), throwsA(anything));
+      expect(runtime.startAttempts, 4);
+    },
+  );
 }

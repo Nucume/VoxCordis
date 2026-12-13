@@ -8,6 +8,7 @@ import 'package:media_kit_video/media_kit_video.dart';
 import '../data/desk/pictures.dart';
 import '../services/avatar_video.dart';
 import '../theme/app_theme.dart';
+import '../theme/baked_paint.dart';
 
 /// The companion's picture with rounded corners and a glowing accent rim,
 /// in the picture's own shape: a tall one stands as a tall rectangle. When
@@ -219,21 +220,24 @@ class _PortraitState extends State<Portrait> with WidgetsBindingObserver {
           width: width,
           height: height,
           padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(radius + 3),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              // Twilight's pink and blue, or the colorway's own.
-              colors: [context.highlight, ...context.palette.rim],
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withValues(alpha: 0.25),
-                blurRadius: 24,
-                offset: const Offset(0, 8),
+          // The rim's gradient from a picture: see BakedDecoration.
+          decoration: BakedDecoration(
+            BoxDecoration(
+              borderRadius: BorderRadius.circular(radius + 3),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                // Twilight's pink and blue, or the colorway's own.
+                colors: [context.highlight, ...context.palette.rim],
               ),
-            ],
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: 0.25),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
+            ),
           ),
           child: ClipRRect(
             borderRadius: BorderRadius.circular(radius),

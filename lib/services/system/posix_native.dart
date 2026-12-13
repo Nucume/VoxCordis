@@ -65,6 +65,33 @@ class PosixNative {
     }
   }
 
+  static int Function(int, Pointer<Int64>)? _getrusage;
+  static Pointer<Int64>? _usage;
+  static var _noUsage = false;
+
+  /// Major page faults of this process so far (pages it had to fetch from
+  /// swap or disk), from `getrusage`: the count in field 12 of
+  /// /proc/self/stat, without opening a file. Cheap enough to ask several
+  /// times a second. Null when the call isn't there.
+  static int? majorPageFaults() {
+    if (_noUsage) return null;
+    try {
+      final call = _getrusage ??= DynamicLibrary.process()
+          .lookupFunction<
+            Int32 Function(Int32, Pointer<Int64>),
+            int Function(int, Pointer<Int64>)
+          >('getrusage');
+      // struct rusage on 64-bit Linux and macOS: two timevals (16 bytes
+      // each), then 14 longs; ru_majflt is the sixth of those.
+      final usage = _usage ??= malloc<Int64>(18);
+      if (call(0 /* RUSAGE_SELF */, usage) != 0) return null;
+      return usage[4 + 5];
+    } on Object {
+      _noUsage = true;
+      return null;
+    }
+  }
+
   /// A folder from `~/.config/user-dirs.dirs`, e.g. `XDG_DOWNLOAD_DIR`, the
   /// file `xdg-user-dir` reads; null when it names none.
   static String? xdgUserDir(String name, {String? configFile, String? home}) {

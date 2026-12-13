@@ -2,15 +2,18 @@ import 'dart:io';
 import 'dart:ui' show AppExitResponse, PlatformDispatcher;
 
 import 'package:flutter/material.dart';
+import 'package:path/path.dart' as p;
 import 'package:flutter_acrylic/flutter_acrylic.dart';
 
 import 'app.dart';
 import 'app_scope.dart';
 import 'data/database_key.dart';
+import 'data/settings.dart';
 import 'features/unlock/unlock_app.dart';
 import 'services/avatar_video.dart';
 import 'services/changelog.dart';
 import 'services/logs/app_log.dart';
+import 'services/logs/frame_watch.dart';
 import 'services/system/background.dart';
 import 'services/system/desktop_entry.dart';
 import 'services/system/desktop_notifier.dart';
@@ -52,11 +55,21 @@ Future<void> _start(
   bool startHidden = false,
 }) async {
   final services = await AppServices.open(dir, key);
-  Future<void> beforeQuit() async {
-    await services.phone.close();
-    await services.webTools.close();
+  // A model an earlier run left loading still holds the graphics card.
+  services.runtime.stopLeftovers().ignore();
+  // Once only: Quit, the window closing and the system's own exit request
+  // can all ask for it.
+  Future<void>? quitting;
+  Future<void> beforeQuit() => quitting ??= () async {
+    const limit = Duration(seconds: 5);
+    services.telegram.stop();
+    // Each on its own clock, so one that hangs can't keep the model running.
+    await Future.wait([
+      services.phone.close().timeout(limit, onTimeout: () {}),
+      services.webTools.close().timeout(limit, onTimeout: () {}),
+    ]).catchError((_) => const <void>[]);
     await services.closeForExit();
-  }
+  }();
 
   // Errors nothing else caught go to Settings → Logs as well.
   final flutterError = FlutterError.onError;
@@ -105,6 +118,14 @@ Future<void> _start(
   runApp(AppScope(services: services, child: const CompanionApp()));
   // Phone access, if it is on.
   services.phone.start();
+  // The Telegram bot, if one is connected.
+  services.telegram.start();
+  // Stutters go to Settings → Logs → Speed, with what was going on.
+  FrameWatch(
+    log: services.log,
+    situation: () => _situation(services),
+    focused: TitleBarChoice.focused,
+  ).start();
   // One quiet look for a newer release once the window is up.
   // Installers that earlier updates left in the temporary folder.
   Updater.deleteLeftoverInstallers().ignore();
@@ -112,6 +133,30 @@ Future<void> _start(
   // Memories and chat that have no vector yet (after an update, or an
   // import) are embedded once the window is up.
   Future.delayed(const Duration(seconds: 20), services.recall.update);
+}
+
+/// What was going on when the window stuttered, for the Speed log.
+String _situation(AppServices services) {
+  final s = services.settings.value;
+  final view = WidgetsBinding.instance.platformDispatcher.views.firstOrNull;
+  final size = view?.physicalSize;
+  final model = switch (s.llmMode) {
+    LlmMode.builtIn when s.modelPath != null =>
+      '${p.basename(s.modelPath!)}, span ${s.contextSize}',
+    LlmMode.builtIn => 'none picked',
+    LlmMode.external => 'server (${s.llmModel})',
+  };
+  return [
+    'Model: $model, ${services.runtime.statusText.toLowerCase()}',
+    'Replying: ${services.chat.busy ? 'yes' : 'no'}',
+    'Drawing: ${services.imageEngine.current == null ? 'no' : 'yes'}',
+    if (size != null)
+      'Window: ${size.width.round()}×${size.height.round()} pixels, '
+          'interface ${(s.interfaceScale * 100).round()}%',
+    'Voces Mundi open: ${services.vocesOpen.value ? 'yes' : 'no'}',
+    'Phone connected: ${services.phone.anyConnected ? 'yes' : 'no'}',
+    'Telegram bot: ${services.telegram.linked ? 'on' : 'off'}',
+  ].join('\n');
 }
 
 /// Real Mica/Acrylic on Windows, vibrancy on macOS. On Linux the runner

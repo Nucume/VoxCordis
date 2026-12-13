@@ -20,6 +20,8 @@
   --ok: #5fe0a3;
   --safe-b: env(safe-area-inset-bottom, 0px);
   --safe-t: env(safe-area-inset-top, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
   color-scheme: dark;
 }
 :root[data-theme="light"] {
@@ -38,6 +40,8 @@
 
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 html, body { height: 100%; margin: 0; }
+/* The page's own colour shows wherever iOS doesn't let the page draw. */
+html { background: var(--bg); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body {
   background: var(--bg);
   color: var(--text);
@@ -46,14 +50,20 @@ body {
   overscroll-behavior: none;
 }
 button, input, textarea, select { font: inherit; color: inherit; }
-button { cursor: pointer; }
+button { cursor: pointer; touch-action: manipulation; }
+/* Holding a finger on a button or tab doesn't select its words. */
+button, .bar, .tabs, .seg, .chips, .modes { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 button:disabled { opacity: .45; cursor: default; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
-.glow { position: fixed; border-radius: 50%; pointer-events: none; z-index: 0; }
-.g1 { left: 10%; top: 45%; width: 110vw; height: 60vh; background: var(--glow1); filter: blur(90px); }
-.g2 { left: -30%; top: -8%; width: 80vw; height: 40vh; background: var(--glow2); filter: blur(80px); }
+/* The two soft glows are drawn as gradients, not blurred with filter:
+   a big blur under the see-through tabs and message box had to be
+   redrawn behind them for every letter typed, which an iPhone does
+   slowly (WebKit bug 275305). They come out the same. */
+.glow { position: fixed; pointer-events: none; z-index: 0; }
+.g1 { left: calc(10% - 90px); top: calc(45% - 90px); width: calc(110vw + 180px); height: calc(60vh + 180px); background: radial-gradient(closest-side, var(--glow1) 40%, transparent); }
+.g2 { left: calc(-30% - 80px); top: calc(-8% - 80px); width: calc(80vw + 160px); height: calc(40vh + 160px); background: radial-gradient(closest-side, var(--glow2) 40%, transparent); }
 
 /* The whole screen: fixed to its edges rather than 100dvh, which an
    iPhone home-screen app measures short by the status bar. While typing,
@@ -63,10 +73,19 @@ button:disabled { opacity: .45; cursor: default; }
   display: flex; flex-direction: column;
   padding-top: var(--safe-t);
 }
-/* An iPhone home-screen app lays the page out short by the status bar
-   while drawing it to the bottom edge; --short (set from the screen's own
-   height) reaches the rest. */
-#app { bottom: calc(-1 * var(--short, 0px)); }
+/* An iPhone home-screen app (iOS 26, WebKit bug 301108) lays a page that
+   is no taller than the screen out short by the status bar, and draws
+   nothing below that: a fixed box made taller is cut off, which is what
+   clipped the tab names. A page as tall as the screen gets all of it, so
+   the page asks for the status bar's height on top (min() keeps it from
+   scrolling where there is no inset). */
+html.standalone { min-height: min(100lvh, calc(100% + var(--safe-t))); }
+html.standalone body { overflow: visible; }
+/* Should iOS still keep the page short, the home bar lies outside it:
+   nothing to keep clear of, so no empty band above it (app.js sets this). */
+html.shortvp { --safe-b: 0px; }
+/* Sideways, the notch is on the left or right. */
+#app { padding-left: var(--safe-l); padding-right: var(--safe-r); }
 html.kbd #app { bottom: auto; top: var(--vv-top, 0px); height: var(--vv-h, 100%); }
 /* With no tabs below, the screen keeps clear of the home bar itself. */
 #app.notabs .screen { padding-bottom: var(--safe-b); }
@@ -118,6 +137,11 @@ html.kbd #app .screen { padding-bottom: 0; }
   overscroll-behavior: contain;
 }
 .msgs { padding: 14px 14px 8px; display: flex; flex-direction: column; gap: 10px; min-height: 100%; justify-content: flex-end; }
+.msgs.none { justify-content: center; }
+.chat-empty { display: flex; flex-direction: column; align-items: center; text-align: center; gap: 10px; padding: 24px 20px; color: var(--muted); }
+.chat-empty .avatar { border-radius: 26px; margin-bottom: 6px; box-shadow: 0 10px 40px -10px var(--glow1); }
+.chat-empty b { color: var(--text); font-size: 18px; }
+.chat-empty span { max-width: 300px; font-size: 14px; }
 .divider { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; margin: 4px 0; }
 .divider::before, .divider::after { content: ""; flex: 1; height: 1px; background: var(--line); }
 
@@ -205,17 +229,44 @@ html.kbd #app .screen { padding-bottom: 0; }
    sliding them away or back never resizes the list, which on an iPhone
    makes the scroll snap. The list keeps room for them at its end. */
 #app.hastabs .tabs, #app.hastabs .composer {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  background: color-mix(in srgb, var(--bg) 74%, transparent);
-  -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
+  position: absolute; left: var(--safe-l); right: var(--safe-r); bottom: 0;
   transition: transform .32s cubic-bezier(.2, .8, .2, 1);
 }
-#app.hastabs .tabs { z-index: 5; }
+#app.hastabs .tabs {
+  z-index: 5;
+  background: color-mix(in srgb, var(--bg) 62%, transparent);
+  -webkit-backdrop-filter: blur(20px) saturate(1.4); backdrop-filter: blur(20px) saturate(1.4);
+}
+/* The message box floats on its own, with no band behind it: what is
+   behind shows around it, and the chat fades out just under it. */
 #app.hastabs .composer {
   z-index: 4; padding-bottom: calc(8px + var(--safe-b));
   transform: translateY(calc(var(--safe-b) - var(--tabs-h, 76px)));
+  pointer-events: none;
 }
+#app.hastabs .composer > * { pointer-events: auto; }
+.composer .row {
+  background: color-mix(in srgb, var(--sheet) 78%, transparent);
+  -webkit-backdrop-filter: blur(18px) saturate(1.3); backdrop-filter: blur(18px) saturate(1.3);
+  box-shadow: 0 6px 24px rgba(0, 0, 0, .18);
+}
+/* What floats over the chat above the box reads on its own. */
+#app.hastabs .composer .error, #app.hastabs .composer .pill {
+  background: color-mix(in srgb, var(--sheet) 86%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
+#app.hastabs .composer .error { align-self: center; padding: 6px 12px; border-radius: 12px; border: 1px solid var(--line); }
 #app.tucked .tabs { transform: translateY(100%); pointer-events: none; }
+/* While typing, nothing near the text box is see-through-blurred: an
+   iPhone redraws a backdrop blur over the box for every letter and
+   every autocorrect guess, and falls behind (WebKit bug 275305). The
+   box turns almost solid instead, which looks nearly the same. */
+html.typing .composer .row, html.typing #app.hastabs .composer .error, html.typing #app.hastabs .composer .pill,
+html.typing .tabs {
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+html.typing .composer .row { background: color-mix(in srgb, var(--sheet) 96%, transparent); }
+html.typing #app.hastabs .composer .error, html.typing #app.hastabs .composer .pill { background: var(--sheet); }
 #app.tucked .composer { transform: none; }
 #app.hastabs .scroll { padding-bottom: var(--tabs-h, 76px); }
 #app.hastabs #chat-scroll { padding-bottom: calc(var(--dock-h, 64px) + var(--tabs-h, 76px) - var(--safe-b)); }
@@ -239,8 +290,8 @@ html.kbd #app.hastabs .composer { padding-bottom: 8px; }
 .sheet {
   width: 100%; max-width: 560px; max-height: 88dvh; overflow-y: auto;
   background: var(--sheet); border-radius: 22px 22px 0 0; border: 1px solid var(--line);
-  padding: 10px 16px calc(18px + var(--safe-b));
-  animation: rise .2s ease-out;
+  padding: 10px calc(16px + var(--safe-r)) calc(18px + var(--safe-b)) calc(16px + var(--safe-l));
+  animation: rise .2s ease-out; overscroll-behavior: contain;
 }
 .sheet .grab { width: 40px; height: 4px; border-radius: 2px; background: var(--line); margin: 0 auto 12px; }
 .sheet h2 { font-size: 17px; margin: 0 0 4px; }
@@ -274,7 +325,7 @@ html.kbd #app.hastabs .composer { padding-bottom: 8px; }
   display: flex; align-items: center; justify-content: center;
 }
 .viewer img, .viewer video { max-width: 100%; max-height: 100%; object-fit: contain; touch-action: pinch-zoom; }
-.viewer .close { position: absolute; top: calc(10px + var(--safe-t)); right: 10px; color: #fff; background: rgba(0,0,0,.5); }
+.viewer .close { position: absolute; top: calc(10px + var(--safe-t)); right: calc(10px + var(--safe-r)); color: #fff; background: rgba(0,0,0,.5); }
 
 /* Images */
 .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 4px; padding: 4px; }
@@ -362,8 +413,9 @@ html.kbd #app.hastabs .composer { padding-bottom: 8px; }
   flex: none; font-size: 12px; text-align: center; padding: 4px; background: color-mix(in srgb, var(--danger) 25%, transparent);
 }
 
+/* Under the top bar: clear of the message box, the tabs and a keyboard. */
 #toast {
-  position: fixed; left: 50%; bottom: calc(90px + var(--safe-b)); transform: translateX(-50%);
+  position: fixed; left: 50%; top: calc(var(--safe-t) + 74px); transform: translateX(-50%);
   z-index: 40; max-width: 88vw; padding: 10px 14px; border-radius: 14px;
   background: var(--sheet); border: 1px solid var(--line); font-size: 14px;
   box-shadow: 0 8px 24px rgba(0,0,0,.35); opacity: 0; pointer-events: none; transition: opacity .2s;

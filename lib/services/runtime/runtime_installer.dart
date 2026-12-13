@@ -5,6 +5,7 @@ import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../github.dart';
 import 'download.dart';
 import 'signed_release_asset.dart';
 import '../system/posix_native.dart';
@@ -263,6 +264,7 @@ class RuntimeInstaller {
           'GitHub lists no checksum for $name, so it was not installed.',
         );
       }
+      GitHub.instance.download(Uri.parse(asset.url), 'llama.cpp');
       await downloadFile(
         _http,
         Uri.parse(asset.url),
@@ -287,26 +289,85 @@ class RuntimeInstaller {
     return exe;
   }
 
+  /// Where the file list of [pinnedTag] is kept once read: a release's
+  /// files never change, so GitHub is asked for it only once.
+  File get _assetListCache =>
+      File(p.join(supportDir.path, 'runtime', '$pinnedTag.assets.json'));
+
+  /// The files of llama.cpp's [pinnedTag] with their checksums: kept from
+  /// last time, else from GitHub's API, else (when the API's hourly limit
+  /// is used up) from the release's file list on github.com.
   Future<Map<String, ({String url, String? sha256})>> _releaseAssets() async {
-    final res = await _http.get(
-      Uri.parse(
-        'https://api.github.com/repos/ggml-org/llama.cpp/releases/tags/$pinnedTag',
-      ),
-      headers: {'Accept': 'application/vnd.github+json'},
-    );
-    if (res.statusCode != 200) {
-      throw RuntimeInstallException(
-        'Could not reach GitHub to fetch the runtime (HTTP ${res.statusCode}).',
-      );
-    }
-    final assets = (jsonDecode(res.body) as Map)['assets'] as List;
-    return {
-      for (final a in assets.cast<Map>())
+    Map<String, ({String url, String? sha256})> read(List<Object?> assets) => {
+      for (final a in assets.whereType<Map>())
         a['name'] as String: (
           url: a['browser_download_url'] as String,
           sha256: sha256Digest(a['digest']),
         ),
     };
+
+    try {
+      final kept = jsonDecode(await _assetListCache.readAsString()) as List;
+      final assets = read(kept);
+      if (assets.isNotEmpty) return assets;
+    } on Object {
+      // Not read yet, or unreadable: ask GitHub.
+    }
+
+    const repo = 'ggml-org/llama.cpp';
+    final gh = GitHub.instance;
+    List<Object?>? list;
+    String? why;
+    try {
+      final res = await gh.api(
+        _http,
+        Uri.parse(
+          'https://api.github.com/repos/$repo/releases/tags/$pinnedTag',
+        ),
+        why: 'the llama.cpp download',
+      );
+      if (res == null) {
+        why = GitHub.pausedWhy((await gh.apiPausedUntil())!);
+      } else if (res.statusCode == 200) {
+        list = (jsonDecode(res.body) as Map)['assets'] as List;
+      } else {
+        why = 'GitHub\'s API answered HTTP ${res.statusCode}';
+      }
+    } on Object catch (e) {
+      why = 'GitHub\'s API could not be reached ($e)';
+    }
+    if (list == null) {
+      try {
+        list = await gh.releaseAssetsFromPage(_http, repo, pinnedTag);
+      } on Object catch (e) {
+        throw RuntimeInstallException(
+          'Could not get the list of llama.cpp files from GitHub: $why, '
+          'and the release page failed too ($e).',
+        );
+      }
+    }
+    final assets = read(list);
+    if (assets.isEmpty) {
+      throw RuntimeInstallException(
+        'GitHub listed no files for llama.cpp $pinnedTag.',
+      );
+    }
+    try {
+      await _assetListCache.parent.create(recursive: true);
+      await _assetListCache.writeAsString(
+        jsonEncode([
+          for (final a in list.whereType<Map>())
+            {
+              'name': a['name'],
+              'browser_download_url': a['browser_download_url'],
+              'digest': a['digest'],
+            },
+        ]),
+      );
+    } on Object {
+      // Asked again next time.
+    }
+    return assets;
   }
 
   /// Chooses which release archives to install. Windows GPU archives hold

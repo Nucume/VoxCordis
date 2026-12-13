@@ -2,13 +2,16 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 
+import 'github.dart';
 import 'release_signature.dart';
 import 'system/package_install.dart';
 import 'runtime/download.dart' show sha256Digest, verifySha256;
 import 'system/posix_native.dart';
+import 'system/quit_signal.dart';
 
 /// The version this build was made as. The release workflow passes the tag
 /// (e.g. `0.2.0`, or `0.1.0-dev.12` for test builds) with --dart-define.
@@ -62,11 +65,12 @@ class UpdateInfo {
 
   /// Only a file with a checksum (and, once this build knows the release
   /// key, a signature) is installed in one step; anything else goes
-  /// through [pageUrl].
+  /// through [pageUrl]. With the release key a signature alone will do:
+  /// the checksum is then worked out from the download and must be the
+  /// one the key signed.
   bool get canInstall =>
       assetUrl != null &&
-      assetSha256 != null &&
-      (!signatureRequired || signatureUrl != null);
+      (signatureRequired ? signatureUrl != null : assetSha256 != null);
 }
 
 enum UpdateStatus {
@@ -154,25 +158,33 @@ class Updater extends ChangeNotifier {
     error = null;
     _set(UpdateStatus.checking);
     try {
-      final r = await _client
-          .get(
-            Uri.parse('$_api/repos/$updateRepo/releases/latest'),
-            headers: {'Accept': 'application/vnd.github+json'},
-          )
-          .timeout(const Duration(seconds: 15));
-      if (r.statusCode == 404) {
-        // No release yet, or the repository is private.
-        available = null;
-        _set(UpdateStatus.upToDate);
-        return null;
-      }
-      if (r.statusCode != 200) throw 'GitHub answered ${r.statusCode}';
-      available = parseRelease(
-        jsonDecode(r.body) as Map<String, dynamic>,
-        appImage: _appImage != null,
-        windows: Platform.isWindows,
-        requireSignature: ReleaseSignature.required,
+      final r = await GitHub.instance.api(
+        _client,
+        Uri.parse('$_api/repos/$updateRepo/releases/latest'),
+        why: 'the update check',
+        timeout: const Duration(seconds: 15),
       );
+      Map<String, dynamic>? release;
+      if (r == null || r.statusCode == 403 || r.statusCode == 429) {
+        // The API's limit is used up (often by other programs on the same
+        // internet address): github.com itself has no such limit.
+        release = await _latestWithoutApi();
+      } else if (r.statusCode == 404) {
+        // No release yet, or the repository is private.
+        release = null;
+      } else if (r.statusCode != 200) {
+        throw 'GitHub answered ${r.statusCode}';
+      } else {
+        release = jsonDecode(r.body) as Map<String, dynamic>;
+      }
+      available = release == null
+          ? null
+          : parseRelease(
+              release,
+              appImage: _appImage != null,
+              windows: Platform.isWindows,
+              requireSignature: ReleaseSignature.required,
+            );
       if (available != null &&
           compareVersions(available!.version, appVersion) <= 0) {
         available = null;
@@ -184,6 +196,40 @@ class Updater extends ChangeNotifier {
       _set(UpdateStatus.failed);
       return null;
     }
+  }
+
+  /// The newest release in the API's shape, found without the API: its tag
+  /// from where /releases/latest points, its files (with checksums) from
+  /// the release's file list, its notes from the releases feed. Null when
+  /// there is none, or it isn't newer than this version.
+  Future<Map<String, dynamic>?> _latestWithoutApi() async {
+    final gh = GitHub.instance;
+    final tag = await gh.latestTag(_client, updateRepo);
+    if (tag == null) return null;
+    final version = tag.startsWith('v') ? tag.substring(1) : tag;
+    if (compareVersions(version, appVersion) <= 0) {
+      return {'tag_name': tag, 'assets': const []};
+    }
+    final assets = await gh.releaseAssetsFromPage(_client, updateRepo, tag);
+    var notes = '';
+    try {
+      final feed = await gh.web(
+        _client,
+        Uri.parse('https://github.com/$updateRepo/releases.atom'),
+        why: 'the notes of $tag',
+      );
+      if (feed.statusCode == 200) {
+        notes = GitHub.notesFromFeed(feed.body, updateRepo, tag);
+      }
+    } on Object {
+      // The update works without its notes.
+    }
+    return {
+      'tag_name': tag,
+      'html_url': 'https://github.com/$updateRepo/releases/tag/$tag',
+      'body': notes,
+      'assets': assets,
+    };
   }
 
   /// Deletes installers that earlier updates left in the temporary folder.
@@ -244,6 +290,8 @@ class Updater extends ChangeNotifier {
         // stays mounted until this process exits.
         await target.rename(appImage);
         // The new version is in place: from here the app quits either way.
+        // The new copy started below waits for this one to go.
+        await QuitSignal.send();
         await _closeForExit(atExit);
         try {
           await _start(appImage, []);
@@ -260,7 +308,9 @@ class Updater extends ChangeNotifier {
           await Future<void>.delayed(failedStartPause);
         }
       } else {
-        // /update=1 makes the installer start the app again when done.
+        // /update=1 makes the installer start the app again when done; that
+        // copy waits for this one to go.
+        await QuitSignal.send();
         await _start(target.path, [
           '/SILENT',
           '/SUPPRESSMSGBOXES',
@@ -297,6 +347,7 @@ class Updater extends ChangeNotifier {
   }
 
   Future<void> _download(UpdateInfo info, File target) async {
+    GitHub.instance.download(Uri.parse(info.assetUrl!), 'the update');
     final res = await _client.send(
       http.Request('GET', Uri.parse(info.assetUrl!)),
     );
@@ -320,14 +371,22 @@ class Updater extends ChangeNotifier {
       await target.delete();
       throw 'the download was cut off ($got of ${info.assetSize} bytes)';
     }
-    await verifySha256(target, info.assetSha256!);
+    // The checksum GitHub listed, or, when it listed none, the download's
+    // own, which only passes if the release key signed it.
+    final String sha;
+    if (info.assetSha256 case final listed?) {
+      await verifySha256(target, listed);
+      sha = listed;
+    } else {
+      sha = (await sha256.bind(target.openRead()).first).toString();
+    }
     if (info.signatureRequired) {
       final sig = await _client
-          .get(Uri.parse(info.signatureUrl!))
+          .get(Uri.parse(info.signatureUrl!), headers: GitHub.headers)
           .timeout(const Duration(seconds: 30));
       if (sig.statusCode != 200 ||
           sig.bodyBytes.length > 1024 ||
-          !await ReleaseSignature.verify(info.assetSha256!, sig.bodyBytes)) {
+          !await ReleaseSignature.verify(sha, sig.bodyBytes)) {
         await target.delete();
         throw 'the download is not signed with the VoxCordis release key';
       }

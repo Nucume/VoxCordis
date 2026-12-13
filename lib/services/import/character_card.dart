@@ -172,7 +172,8 @@ class CharacterCard {
     final tagline = UntrustedText.line(_str(sk['tagline']), maxChars: 200);
     final examples = [
       if (sk['chat_examples'] is List)
-        for (final e in (sk['chat_examples'] as List).take(4)) c(e, 800),
+        for (final e in (sk['chat_examples'] as List).take(4))
+          c(e, ImportedCharacter.maxExampleChars),
     ].where((e) => e.isNotEmpty).toList();
     final birthdate = UntrustedText.line(_str(sk['birthdate']), maxChars: 40);
     final otherTraits = personality
@@ -197,6 +198,7 @@ class CharacterCard {
               'into who they are.',
       ],
       name: name,
+      chatExamples: examples,
       pronouns: pronounsFrom(identity),
       traits: traits,
       looks: looks,

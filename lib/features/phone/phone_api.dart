@@ -28,6 +28,7 @@ import '../../services/phone/phone_crypto.dart';
 import '../../services/phone/phone_devices.dart';
 import '../../services/phone/phone_server.dart';
 import '../../services/voces/story_engine.dart';
+import '../../services/voces/story_export.dart';
 import '../../services/voces/story_notes.dart';
 import '../../services/voces/story_session.dart';
 import '../chat/chat_controller.dart';
@@ -36,7 +37,24 @@ import '../chat/prompt_history.dart';
 import '../images/draw_panel.dart';
 import '../voces/voces_home.dart';
 import '../voces/voces_widgets.dart';
+import '../../data/voces/lore_match.dart';
+import '../../services/voces/describer.dart';
+import '../../services/voces/opening_writer.dart';
+import '../../services/voces/tag_suggester.dart';
+import '../voces/voces_picture.dart';
+import '../../services/import/avatar_download.dart';
+import '../../services/import/backstory_import.dart';
+import '../../services/import/imported_character.dart';
+import '../../services/import/import_temp.dart';
+import '../../services/import/soulkyn_chat.dart';
+import '../../services/import/soulkyn_link.dart';
+import '../../services/import/voces_import.dart';
+import '../../services/voces/chat_import.dart';
 import 'phone_dialogs.dart';
+
+part 'phone_voces.dart';
+part 'phone_voces_library.dart';
+part 'phone_voces_import.dart';
 
 /// What a phone can do with VoxCordis: chat with the companion, look at
 /// and draw pictures, and play Voces Mundi stories. Everything runs here,
@@ -143,10 +161,65 @@ class PhoneApi implements PhoneHandler {
     );
   }
 
+  /// How the phone lays the page out, for Logs: what to look at when the
+  /// page doesn't fit a phone (an iPhone home-screen app may keep it short
+  /// of the screen).
+  void _logScreen(PhoneLink link, Object? view) {
+    if (view is! Map) return;
+    String part(String key) {
+      final v = '${view[key] ?? ''}';
+      final clean = v.replaceAll(RegExp(r'[^\w./-]'), '');
+      return clean.length > 24 ? clean.substring(0, 24) : clean;
+    }
+
+    services.log.add(
+      LogKind.connections,
+      'Phone screen: ${link.phone?.name ?? 'a new phone'}, '
+      'screen ${part('screen')}, page ${part('page')}, '
+      'safe areas ${part('safe')}'
+      '${view['app'] == true ? ', home-screen app' : ''}'
+      '${view['short'] == true ? ', kept short by iOS' : ''}',
+    );
+  }
+
+  /// The phone page froze while someone typed: how long, and what it was
+  /// busy with just then, for Logs. Only counts come from the phone.
+  void _logStall(PhoneLink link, Map<String, Object?> r) {
+    int n(String key) {
+      final v = r[key];
+      return v is num ? v.toInt().clamp(0, 999999) : 0;
+    }
+
+    final where = switch ('${r['where']}') {
+      'story' => 'a Voces Mundi story',
+      'images' => 'Images',
+      'voces' => 'Voces Mundi',
+      _ => 'Chat',
+    };
+    final secs = (n('ms') / 1000).toStringAsFixed(1);
+    final over = (n('over') / 1000).toStringAsFixed(1);
+    services.log.add(
+      LogKind.connections,
+      'Phone froze for $secs s while typing: ${link.phone?.name ?? 'a phone'}, '
+      'in $where (${n('size')} messages). In the last $over s: '
+      '${n('keys')} letters or autocorrect changes, '
+      '${n('compose')} finished compositions, '
+      '${n('kbd')} keyboard moves, ${n('chat')} chat updates, '
+      '${n('story')} story updates, ${n('builds')} page rebuilds.',
+    );
+  }
+
   @override
   void disconnected(PhoneLink link) {
     final c = _clients.remove(link);
-    if (c != null) unawaited(_leaveStory(c));
+    if (c != null) {
+      unawaited(_leaveStory(c));
+      for (final read in c.imports.values) {
+        if (read is VocesImported) {
+          unawaited(ImportTemp.remove(read.portrait?.path));
+        }
+      }
+    }
     for (final a in _asks.values) {
       if (a.links.remove(link) && a.links.isEmpty && !a.done.isCompleted) {
         a.done.complete(false);
@@ -164,6 +237,7 @@ class PhoneApi implements PhoneHandler {
     if (c == null) throw const PhoneError('Not connected.');
     switch (op) {
       case 'hello':
+        _logScreen(link, r['view']);
         return {...await _state(), 'chat': await _chatEvent(c, full: true)};
       case 'state':
         return _state();
@@ -171,6 +245,14 @@ class PhoneApi implements PhoneHandler {
         return _picture(c, '${r['ref']}', full: r['full'] == true);
       case 'answer':
         _answer('${r['ask']}', r['yes'] == true);
+        return const {};
+      case 'stall':
+        final now = DateTime.now();
+        final last = c.lastStall;
+        if (last == null || now.difference(last).inSeconds >= 60) {
+          c.lastStall = now;
+          _logStall(link, r);
+        }
         return const {};
       // Chat
       case 'chat.send':
@@ -208,20 +290,13 @@ class PhoneApi implements PhoneHandler {
       case 'draw.cancel':
         services.imageEngine.cancelAll();
         return const {};
-      // Voces Mundi
-      case 'voces':
-        return _vocesHome(c);
-      case 'voces.new':
-        return _newStoryInfo(c, '${r['world']}');
-      case 'voces.start':
-        return _startStory(c, r);
-      case 'voces.open':
-        return _openStory(c, '${r['story']}', r);
-      case 'voces.close':
-        await _leaveStory(c);
-        return const {};
       default:
-        if (op.startsWith('story.')) return _storyOp(c, op.substring(6), r);
+        // Voces Mundi (phone_voces.dart)
+        if (op == 'voces' ||
+            op.startsWith('voces.') ||
+            op.startsWith('story.')) {
+          return _voces(c, op, r);
+        }
         throw PhoneError('Unknown request $op.');
     }
   }
@@ -468,7 +543,15 @@ class PhoneApi implements PhoneHandler {
 
   /// A calendar change, asked on the phone.
   Future<bool> askCalendar(CalendarChange change) {
-    final name = services.settings.value.companionName;
+    final q = calendarQuestion(services.settings.value.companionName, change);
+    return ask(title: q.title, body: q.body, yes: q.yes);
+  }
+
+  /// A calendar change in words, for asking away from the computer.
+  static ({String title, String body, String yes}) calendarQuestion(
+    String name,
+    CalendarChange change,
+  ) {
     String when(CalendarEvent e) {
       String two(int n) => n.toString().padLeft(2, '0');
       final d = e.start;
@@ -488,7 +571,7 @@ class PhoneApi implements PhoneHandler {
       CalendarChangeKind.change => ('change', 'Change it'),
       CalendarChangeKind.delete => ('delete', 'Delete it'),
     };
-    return ask(
+    return (
       title: '$name wants to $verb an event',
       body: [
         if (change.before case final b?) '${event(b)}\n↓',
@@ -837,392 +920,15 @@ class PhoneApi implements PhoneHandler {
     _drawingChanged();
     return const {};
   }
-
-  // ---------------------------------------------------------- Voces Mundi
-
-  VocesData _vocesData() {
-    final s = services.settings.value;
-    final folder = s.companionFolder;
-    final root = folder == null ? Directory.systemTemp.path : p.dirname(folder);
-    return VocesData(
-      VocesLibrary.inside(root),
-      mature: () => services.settings.value.vocesMature,
-    );
-  }
-
-  void _needVoces() {
-    if (!services.settings.value.vocesMundi) {
-      throw const PhoneError(
-        'Voces Mundi is off. Turn it on in Settings › General on your PC.',
-      );
-    }
-  }
-
-  static Map<String, Object?> _art(String name, int? seed) {
-    final look = seed == null ? ArtLook.named(name) : ArtLook.of(seed);
-    return {
-      'colors': [for (final c in look.colors) _hex(c.toARGB32())],
-      // The CSS angle of a gradient running from begin to the far side.
-      'angle': (atan2(-look.begin.x, look.begin.y) * 180 / pi).round(),
-    };
-  }
-
-  Future<Map<String, Object?>> _vocesHome(_Client c) async {
-    _needVoces();
-    final data = _vocesData();
-    await data.reload();
-    final lib = data.library;
-    final stories = [...data.stories]
-      ..sort((a, b) => b.lastPlayed.compareTo(a.lastPlayed));
-    String? picture(File? f) =>
-        f != null && f.existsSync() ? c.ref(f.path) : null;
-    return {
-      'stories': [
-        for (final s in stories)
-          {
-            'id': s.id,
-            'title': s.title,
-            'world': s.worldName,
-            'player': s.playerName,
-            'difficulty': s.difficulty.label,
-            'turns': s.turns,
-            'at': s.lastPlayed.millisecondsSinceEpoch,
-            'place': s.place,
-            'art': _art(s.worldName, data.world(s.worldId)?.art),
-            'picture': picture(
-              data.world(s.worldId) == null
-                  ? null
-                  : lib.worldPicture(data.world(s.worldId)!),
-            ),
-          },
-      ],
-      'worlds': [
-        for (final w in data.worlds)
-          {
-            'id': w.id,
-            'name': w.name,
-            'line': w.line,
-            'tags': w.tags.take(2).toList(),
-            'adult': w.adult,
-            'cast': w.castIds.length,
-            'stories': data.stories.where((s) => s.worldId == w.id).length,
-            'art': _art(w.name, w.art),
-            'picture': picture(lib.worldPicture(w)),
-          },
-      ],
-    };
-  }
-
-  Future<Map<String, Object?>> _newStoryInfo(_Client c, String worldId) async {
-    _needVoces();
-    final data = _vocesData();
-    await data.reload();
-    final world = data.world(worldId);
-    if (world == null) throw const PhoneError('That world is gone.');
-    final played = {for (final s in data.stories) s.playerId};
-    final outside = [
-      for (final ch in data.characters)
-        if (!world.castIds.contains(ch.id)) ch,
-    ];
-    final player =
-        outside.where((ch) => played.contains(ch.id)).firstOrNull ??
-        outside.firstOrNull ??
-        data.characters.firstOrNull;
-    final castHere = [
-      for (final id in world.castIds)
-        if (data.character(id) != null) data.character(id)!,
-    ];
-    Map<String, Object?> person(VocesCharacter ch) => {
-      'id': ch.id,
-      'name': ch.name,
-      'line': ch.line,
-      'art': _art(ch.name, ch.art),
-      if (data.library.portraitOf(ch) case final f? when f.existsSync())
-        'picture': c.ref(f.path),
-    };
-    return {
-      'world': {'id': world.id, 'name': world.name, 'adult': world.adult},
-      'characters': [for (final ch in data.characters) person(ch)],
-      'castIds': world.castIds,
-      'player': player?.id,
-      'cast': [
-        for (final ch in castHere.where((x) => x.id != player?.id).take(3))
-          ch.id,
-      ],
-      'openings': [for (final o in world.openings) o.title],
-      'difficulties': [
-        for (final d in Difficulty.values)
-          if (!d.adultOnly || world.adult)
-            {'id': d.name, 'label': d.label, 'blurb': d.blurb},
-      ],
-    };
-  }
-
-  Future<Map<String, Object?>> _startStory(
-    _Client c,
-    Map<String, Object?> r,
-  ) async {
-    _needVoces();
-    final data = _vocesData();
-    await data.reload();
-    final world = data.world('${r['world']}');
-    final player = data.character('${r['player']}');
-    if (world == null || player == null) {
-      throw const PhoneError('Pick who you play first.');
-    }
-    final title = '${r['title'] ?? ''}'.trim();
-    final opening = world.openings
-        .where((o) => o.title == r['opening'])
-        .firstOrNull;
-    final story = await data.library.startStory(
-      world: world,
-      player: player,
-      title: title.isEmpty
-          ? '${player.name.split(' ').first} in ${world.name}'
-          : title,
-      difficulty: Difficulty.byName('${r['difficulty']}'),
-      opening: opening,
-    );
-    final cast = [
-      for (final id in (r['cast'] is List ? r['cast'] as List : const []))
-        if (world.castIds.contains(id) && id != player.id) '$id',
-    ];
-    return _openStory(c, story.id, {'cast': cast});
-  }
-
-  Future<Map<String, Object?>> _openStory(
-    _Client c,
-    String id,
-    Map<String, Object?> r,
-  ) async {
-    _needVoces();
-    await _leaveStory(c);
-    final data = _vocesData();
-    await data.reload();
-    final save = data.stories.where((s) => s.id == id).firstOrNull;
-    if (save == null) throw const PhoneError('That story is gone.');
-    final cast = r['cast'] is List
-        ? [for (final x in r['cast'] as List) '$x']
-        : null;
-    final session = services.openStory(data.library, save, cast: cast);
-    c.story = session;
-    c.sentTurns.clear();
-    c.storyListener = () => _storyChanged(c);
-    session.addListener(c.storyListener!);
-    c.storyNotices = session.notices.listen(
-      (text) => c.link.send({'ev': 'notice', 'text': text}),
-    );
-    // A story still opening tells the phone once it is ready.
-    return {'story': _storyEvent(c, full: true)};
-  }
-
-  Future<void> _leaveStory(_Client c) async {
-    final s = c.story;
-    if (s == null) return;
-    c.story = null;
-    if (c.storyListener case final l?) s.removeListener(l);
-    c.storyListener = null;
-    await c.storyNotices?.cancel();
-    c.storyNotices = null;
-    c.storyTimer?.cancel();
-    c.storyTimer = null;
-    await services.releaseStory(s);
-  }
-
-  void _storyChanged(_Client c) {
-    c.storyTimer ??= Timer(const Duration(milliseconds: 80), () {
-      c.storyTimer = null;
-      if (c.story == null) return;
-      unawaited(c.link.send({'ev': 'story', ..._storyEvent(c)}));
-    });
-  }
-
-  Map<String, Object?> _storyEvent(_Client c, {bool full = false}) {
-    final s = c.story!;
-    if (full) c.sentTurns.clear();
-    final engine = s.engine;
-    final changed = <Map<String, Object?>>[];
-    for (final t in s.turns) {
-      final hash = Object.hash(t.text, t.kind, t.speaker);
-      if (c.sentTurns[t.id] == hash) continue;
-      c.sentTurns[t.id] = hash;
-      changed.add(_turn(c, s, t));
-    }
-    final writing = s.busy && s.writing.isNotEmpty && engine != null
-        ? {
-            'who': s.writer,
-            'name': engine.nameOf(s.writer),
-            'text': s.writer == null
-                ? StoryEngine.splitPlace(s.writing.toString()).text
-                : engine.clean(s.writing.toString(), s.writer),
-          }
-        : null;
-    return {
-      'id': s.story.id,
-      'title': s.story.title,
-      'world': s.story.worldName,
-      'player': engine?.playerName ?? s.story.playerName,
-      'difficulty': s.story.difficulty.label,
-      'place': s.state.place,
-      'ready': engine != null,
-      'error': s.error == null ? null : StorySession.short(s.error!),
-      'order': [for (final t in s.turns) t.id],
-      'turns': changed,
-      'busy': s.busy,
-      'writer': s.busy ? engine?.nameOf(s.writer) : null,
-      'writing': writing,
-      'jumpedIn': s.jumpedIn,
-      'canRetry': s.canRetry,
-      'drawing': s.drawing,
-      'recap': s.recap,
-      'recapping': s.recapping,
-      'liveliness': s.state.liveliness.name,
-      'chain': s.state.chain,
-      'cast': engine == null ? const [] : _cast(c, s, engine),
-      'guestsOpen': s.guestsOpen,
-      'guests': [
-        for (final g in s.guestOptions)
-          {
-            'id': g.id,
-            'name': g.name,
-            'art': _art(g.name, g.art),
-            if (s.library.portraitOf(g) case final pic?)
-              if (pic.existsSync()) 'picture': c.ref(pic.path),
-          },
-      ],
-    };
-  }
-
-  List<Map<String, Object?>> _cast(
-    _Client c,
-    StorySession s,
-    StoryEngine engine,
-  ) {
-    final here = s.state.present;
-    final player = engine.world.player;
-    return [
-      if (player != null) _person(c, s, player, here: true, you: true),
-      for (final id in here)
-        if (engine.world.cast[id] case final ch?)
-          _person(
-            c,
-            s,
-            ch,
-            here: true,
-            pinned: s.state.pinned.contains(id),
-            guest: s.state.guestIds.contains(id),
-          ),
-      for (final ch in engine.voices)
-        if (!here.contains(ch.id)) _person(c, s, ch, here: false),
-    ];
-  }
-
-  Map<String, Object?> _person(
-    _Client c,
-    StorySession s,
-    VocesCharacter ch, {
-    required bool here,
-    bool pinned = false,
-    bool you = false,
-    bool guest = false,
-  }) {
-    final pic = s.engine?.world.portraitOf(ch);
-    return {
-      'id': ch.id,
-      'name': ch.name,
-      'here': here,
-      'pinned': pinned,
-      if (guest) 'guest': true,
-      'you': you,
-      'art': _art(ch.name, ch.art),
-      if (pic != null && pic.existsSync()) 'picture': c.ref(pic.path),
-    };
-  }
-
-  Map<String, Object?> _turn(_Client c, StorySession s, StoryTurn t) {
-    final pic = s.pictureOf(t);
-    return {
-      'id': t.id,
-      'kind': t.kind.name,
-      'text': switch (t.kind) {
-        TurnKind.picture => '',
-        TurnKind.narrator => StoryEngine.splitPlace(t.text).text,
-        _ => t.text,
-      },
-      'speaker': t.speaker,
-      'speakerId': t.speakerId,
-      if (pic != null) 'picture': c.ref(pic.path),
-      if (s.state.rolls[t.id] case final n?)
-        'roll': {'n': n, 'outcome': Fortune.outcome(n)},
-    };
-  }
-
-  Future<Map<String, Object?>> _storyOp(
-    _Client c,
-    String op,
-    Map<String, Object?> r,
-  ) async {
-    final s = c.story;
-    if (s == null || s.closed) throw const PhoneError('Open a story first.');
-    switch (op) {
-      case 'send':
-        final kind = switch ('${r['kind']}') {
-          'act' => TurnKind.act,
-          'ask' => TurnKind.ask,
-          _ => TurnKind.say,
-        };
-        if (s.busy) throw const PhoneError('Wait for the reply to finish.');
-        unawaited(s.send(kind, '${r['text'] ?? ''}', roll: r['roll'] == true));
-      case 'continue':
-        unawaited(s.continueStory());
-      case 'stop':
-        s.stop();
-      case 'jumpIn':
-        s.jumpIn();
-      case 'retry':
-        unawaited(s.retry());
-      case 'recap':
-        unawaited(s.makeRecap());
-      case 'closeRecap':
-        s.closeRecap();
-      case 'bringIn':
-        await s.bringIn('${r['id']}');
-      case 'sendAway':
-        await s.sendAway('${r['id']}');
-      case 'invite':
-        if (s.busy) throw const PhoneError('Wait for the reply to finish.');
-        await s.invite('${r['id']}');
-      case 'guests':
-        await s.setGuests(r['on'] == true);
-      case 'pin':
-        final id = '${r['id']}';
-        final pinned = {...s.state.pinned};
-        r['on'] == true ? pinned.add(id) : pinned.remove(id);
-        await s.saveState(s.state.copyWith(pinned: pinned));
-      case 'liveliness':
-        await s.saveState(
-          s.state.copyWith(liveliness: Liveliness.byName(r['value'])),
-        );
-      case 'chain':
-        final n = (r['value'] as num?)?.toInt() ?? 2;
-        await s.saveState(
-          s.state.copyWith(chain: n.clamp(0, StoryState.maxChain)),
-        );
-      case 'drawScene':
-        final last = s.turns.where((t) => !t.kind.aside).lastOrNull;
-        if (last == null) throw const PhoneError('Nothing to draw yet.');
-        unawaited(s.drawScene(last));
-      default:
-        throw PhoneError('Unknown story request $op.');
-    }
-    return const {};
-  }
 }
 
 class _Client {
   _Client(this.link);
 
   final PhoneLink link;
+
+  /// When this phone last reported a freeze (one log line a minute at most).
+  DateTime? lastStall;
 
   /// Pictures this phone may fetch, by the name it was given for each:
   /// only files VoxCordis itself listed for it.
@@ -1241,6 +947,10 @@ class _Client {
   Timer? chatTimer;
 
   final jobs = <DrawJob>{};
+
+  /// Imports read for this phone and not saved yet, by token: a
+  /// [VocesImported] or a [SoulkynChat].
+  final imports = <String, Object>{};
 
   StorySession? story;
   VoidCallback? storyListener;

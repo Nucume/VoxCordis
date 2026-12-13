@@ -6,6 +6,29 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+namespace {
+
+// The running copy is quitting (its window is marked, or already gone while
+// the process finishes): bringing its window back would show one that no
+// longer works. Waits for that copy to go, up to 30 seconds; true once it has
+// and this process holds |mutex|. False when the running copy is not
+// quitting, or didn't go in time.
+bool WaitWhileQuitting(HANDLE mutex) {
+  const ULONGLONG until = ::GetTickCount64() + 30000;
+  while (::GetTickCount64() < until) {
+    HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"VoxCordis");
+    if (existing != nullptr && ::GetPropW(existing, kQuittingProp) == nullptr) {
+      return false;
+    }
+    // Abandoned: the other copy ended without letting go, which is fine.
+    const DWORD got = ::WaitForSingleObject(mutex, 200);
+    if (got == WAIT_OBJECT_0 || got == WAIT_ABANDONED) return true;
+  }
+  return false;
+}
+
+}  // namespace
+
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   // One VoxCordis at a time: a second launch brings the running window
@@ -21,6 +44,11 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   if (older != nullptr) {
     ::CloseHandle(older);
     running = true;
+  }
+  if (running && older == nullptr && single_instance != nullptr &&
+      WaitWhileQuitting(single_instance)) {
+    // The copy that was running has quit, and this one now holds the mutex.
+    running = false;
   }
   if (running) {
     HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", L"VoxCordis");

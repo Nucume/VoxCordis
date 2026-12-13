@@ -152,7 +152,7 @@ class VocesImport {
         VocesCharacter(
           id: '',
           name: p.name,
-          line: _firstSentence(p.text),
+          line: firstSentence(p.text),
           sections: [SheetSection('Who they are', p.text)],
           source: '${card.source} (${card.name})',
           created: DateTime.now(),
@@ -161,8 +161,15 @@ class VocesImport {
     final world = VocesWorld(
       id: '',
       name: card.name,
-      line: tagline.isNotEmpty ? tagline : _firstSentence(setting),
+      line: tagline.isNotEmpty ? tagline : firstSentence(setting),
       setting: setting,
+      chatExamples: card.chatExamples.isNotEmpty
+          ? card.chatExamples
+          : [
+              if (_unquote(section('How I talk')) case final t
+                  when t.isNotEmpty)
+                t,
+            ],
       narratorLed: true,
       openings: [
         if (section('A way I might say hello') case final hi when hi.isNotEmpty)
@@ -253,6 +260,19 @@ class VocesImport {
     );
   }
 
+  /// Undoes the "> " the card reader puts on quoted sections.
+  static String _unquote(String text) => text
+      .split('\n')
+      .map(
+        (l) => l.startsWith('> ')
+            ? l.substring(2)
+            : l == '>'
+            ? ''
+            : l,
+      )
+      .join('\n')
+      .trim();
+
   /// The companion import writes in the first person ("Who I am"); a
   /// character in a world is talked about ("Who they are").
   static const _headings = {
@@ -287,7 +307,7 @@ class VocesImport {
     return VocesCharacter(
       id: '',
       name: card.name,
-      line: tagline ?? _firstSentence(sections.firstOrNull?.text ?? ''),
+      line: tagline ?? firstSentence(sections.firstOrNull?.text ?? ''),
       pronouns: card.pronouns,
       tags: card.traits,
       looksTags: looksTagsOf(card.looks),
@@ -361,7 +381,7 @@ class VocesImport {
               ? title
               : keys.isNotEmpty
               ? keys.first
-              : _firstSentence(text, max: 40),
+              : firstSentence(text, max: 40),
           keys: keys.toSet().toList(),
           text: text,
           always: e['constant'] == true,
@@ -378,7 +398,7 @@ class VocesImport {
     );
   }
 
-  static String _firstSentence(String text, {int max = 120}) {
+  static String firstSentence(String text, {int max = 120}) {
     final t = text.replaceAll(RegExp(r'\s+'), ' ').trim();
     final end = t.indexOf(RegExp(r'[.!?](\s|$)'));
     final s = end > 0 ? t.substring(0, end + 1) : t;

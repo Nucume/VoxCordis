@@ -22,7 +22,7 @@ class SocialLink {
   final Color? color;
 }
 
-/// Glass icon buttons for the website, GitHub, Discord, Reddit and X, each
+/// Glass icon buttons for the website, GitHub, Discord and X, each
 /// in its brand colour.
 class SocialLinks extends StatelessWidget {
   const SocialLinks({super.key});
@@ -43,12 +43,6 @@ class SocialLinks extends StatelessWidget {
       'https://discord.gg/hJCzp7tVaT',
       asset: 'assets/icons/discord.svg',
       color: Color(0xFF5865F2),
-    ),
-    SocialLink(
-      'Reddit',
-      'https://www.reddit.com/r/VoxCordis/',
-      asset: 'assets/icons/reddit.svg',
-      color: Color(0xFFFF4500),
     ),
     SocialLink('X', 'https://x.com/VoxCordisAI', asset: 'assets/icons/x.svg'),
   ];

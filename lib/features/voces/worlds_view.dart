@@ -10,7 +10,9 @@ import '../../services/voces/describer.dart';
 import '../../services/voces/opening_writer.dart';
 import '../../services/voces/tag_suggester.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 import 'voces_editor.dart';
 import 'voces_home.dart';
 import 'voces_picture.dart';
@@ -426,11 +428,13 @@ class _WorldPage extends StatelessWidget {
               seed: world.art,
               file: data.library.worldPicture(world),
               child: DecoratedBox(
-                decoration: const BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [Colors.transparent, Color(0xAA000000)],
+                decoration: const BakedDecoration(
+                  BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [Colors.transparent, Color(0xAA000000)],
+                    ),
                   ),
                 ),
                 child: Padding(
@@ -730,6 +734,7 @@ class _WorldEditorState extends State<_WorldEditor> {
   final _name = TextEditingController();
   final _line = TextEditingController();
   final _setting = TextEditingController();
+  final _examples = <TextEditingController>[];
   final _tags = <String>[];
   var _adult = false;
   var _narratorLed = false;
@@ -788,6 +793,20 @@ class _WorldEditorState extends State<_WorldEditor> {
     _name.text = w?.name ?? '';
     _line.text = w?.line ?? '';
     _setting.text = w?.setting ?? '';
+    final oldExamples = [..._examples];
+    _examples
+      ..clear()
+      ..addAll([
+        for (final e in w?.chatExamples ?? const <String>[])
+          TextEditingController(text: e),
+      ]);
+    if (oldExamples.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        for (final c in oldExamples) {
+          c.dispose();
+        }
+      });
+    }
     _tags
       ..clear()
       ..addAll(w?.tags ?? const []);
@@ -837,6 +856,10 @@ class _WorldEditorState extends State<_WorldEditor> {
       name: _name.text.trim(),
       line: _line.text.trim(),
       setting: raw ? _setting.text : _setting.text.trim(),
+      chatExamples: [
+        for (final c in _examples)
+          if (raw || c.text.trim().isNotEmpty) raw ? c.text : c.text.trim(),
+      ],
       tags: [..._tags],
       adult: _adult,
       narratorLed: _narratorLed,
@@ -920,7 +943,7 @@ class _WorldEditorState extends State<_WorldEditor> {
       _keepDraft();
       unawaited(widget.data.reload());
     }
-    for (final c in [_name, _line, _setting]) {
+    for (final c in [_name, _line, _setting, ..._examples]) {
       c.dispose();
     }
     dropDrawn(_library, _picture);
@@ -1097,6 +1120,7 @@ class _WorldEditorState extends State<_WorldEditor> {
     _name.text,
     _line.text,
     _setting.text,
+    for (final c in _examples) c.text,
     ..._tags,
     _adult,
     _narratorLed,
@@ -1240,9 +1264,7 @@ class _WorldEditorState extends State<_WorldEditor> {
                               padding: EdgeInsets.all(12),
                               child: SizedBox.square(
                                 dimension: 20,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                                child: CalmSpinner(strokeWidth: 2),
                               ),
                             )
                           : TextButton.icon(
@@ -1438,7 +1460,7 @@ class _WorldEditorState extends State<_WorldEditor> {
                       icon: _writing == -1
                           ? const SizedBox.square(
                               dimension: 16,
-                              child: CircularProgressIndicator(strokeWidth: 2),
+                              child: CalmSpinner(strokeWidth: 2),
                             )
                           : const Icon(Icons.auto_awesome_rounded),
                       label: Text(
@@ -1446,6 +1468,66 @@ class _WorldEditorState extends State<_WorldEditor> {
                       ),
                     ),
                   ],
+                ),
+              ],
+            ),
+          ),
+          EditorSection(
+            'Chat examples',
+            Icons.chat_bubble_outline_rounded,
+            Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  'Optional. Short passages showing how scenes should read: '
+                  'layout, voice and pacing, like a Soulkyn card\'s chat '
+                  'examples. The narrator takes the style, never the '
+                  'events. Up to ${VocesWorld.maxExamples}, '
+                  '${VocesWorld.maxExampleChars} characters each.',
+                  style: muted,
+                ),
+                for (var i = 0; i < _examples.length; i++)
+                  Padding(
+                    padding: const EdgeInsets.only(top: 14),
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            controller: _examples[i],
+                            minLines: 3,
+                            maxLines: 10,
+                            maxLength: VocesWorld.maxExampleChars,
+                            decoration: field('Example ${i + 1}'),
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: 'Remove',
+                          onPressed: () {
+                            final gone = _examples[i];
+                            setState(() => _examples.removeAt(i));
+                            // Still on screen until the next frame.
+                            WidgetsBinding.instance.addPostFrameCallback(
+                              (_) => gone.dispose(),
+                            );
+                          },
+                          icon: const Icon(Icons.close_rounded),
+                        ),
+                      ],
+                    ),
+                  ),
+                const SizedBox(height: 8),
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    onPressed: _examples.length >= VocesWorld.maxExamples
+                        ? null
+                        : () => setState(
+                            () => _examples.add(TextEditingController()),
+                          ),
+                    icon: const Icon(Icons.add_rounded),
+                    label: const Text('Add an example'),
+                  ),
                 ),
               ],
             ),
@@ -1549,7 +1631,7 @@ class _WorldEditorState extends State<_WorldEditor> {
                 padding: EdgeInsets.all(12),
                 child: SizedBox.square(
                   dimension: 20,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 ),
               )
             else

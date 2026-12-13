@@ -6,8 +6,10 @@ import 'package:path/path.dart' as p;
 
 import '../services/secret_store.dart';
 import 'calendar_prefs.dart';
+import 'telegram_prefs.dart';
 
 export 'calendar_prefs.dart';
+export 'telegram_prefs.dart';
 
 enum LlmMode { builtIn, external }
 
@@ -371,10 +373,12 @@ class AppSettings {
     this.freeGpuForDrawing = true,
     this.draw = const DrawPanelPrefs(),
     this.calendar = const CalendarPrefs(),
-    this.pokeAfterHours = 3,
+    this.telegram = const TelegramPrefs(),
+    this.pokeAfterMinutes = 180,
     this.pokeQuietFrom = 23,
     this.pokeQuietUntil = 8,
-    this.pokeRepeat = false,
+    this.pokeAgainMinutes = 0,
+    this.pokeDailyCap = 6,
   });
 
   final String companionName;
@@ -590,18 +594,25 @@ class AppSettings {
   /// Settings → Connections → Calendar.
   final CalendarPrefs calendar;
 
-  /// Hours of silence before the companion does something on its own (a
+  /// Settings → Connections → Telegram.
+  final TelegramPrefs telegram;
+
+  /// Minutes of silence before the companion does something on its own (a
   /// poke), or 0 for never.
-  final int pokeAfterHours;
+  final int pokeAfterMinutes;
 
   /// No pokes from this hour until [pokeQuietUntil]; the same hour for
   /// both means no quiet hours.
   final int pokeQuietFrom;
   final int pokeQuietUntil;
 
-  /// Keep poking every [pokeAfterHours] while the human is away, instead
-  /// of once until they write again.
-  final bool pokeRepeat;
+  /// After a poke nobody answered, poke again after about this many
+  /// minutes (a little more or less each time), or 0 to wait for the human
+  /// to write.
+  final int pokeAgainMinutes;
+
+  /// At most this many pokes a day, or 0 for no limit.
+  final int pokeDailyCap;
 
   /// The current companion, as it would be stored while another is talked
   /// to.
@@ -729,10 +740,12 @@ class AppSettings {
       freeGpuForDrawing: freeGpuForDrawing,
       draw: draw,
       calendar: calendar,
-      pokeAfterHours: pokeAfterHours,
+      telegram: telegram,
+      pokeAfterMinutes: pokeAfterMinutes,
       pokeQuietFrom: pokeQuietFrom,
       pokeQuietUntil: pokeQuietUntil,
-      pokeRepeat: pokeRepeat,
+      pokeAgainMinutes: pokeAgainMinutes,
+      pokeDailyCap: pokeDailyCap,
     );
   }
 
@@ -810,10 +823,12 @@ class AppSettings {
     bool? freeGpuForDrawing,
     DrawPanelPrefs? draw,
     CalendarPrefs? calendar,
-    int? pokeAfterHours,
+    TelegramPrefs? telegram,
+    int? pokeAfterMinutes,
     int? pokeQuietFrom,
     int? pokeQuietUntil,
-    bool? pokeRepeat,
+    int? pokeAgainMinutes,
+    int? pokeDailyCap,
     bool clearPortrait = false,
     bool clearChatFormat = false,
     bool clearMmproj = false,
@@ -899,10 +914,12 @@ class AppSettings {
       freeGpuForDrawing: freeGpuForDrawing ?? this.freeGpuForDrawing,
       draw: draw ?? this.draw,
       calendar: calendar ?? this.calendar,
-      pokeAfterHours: pokeAfterHours ?? this.pokeAfterHours,
+      telegram: telegram ?? this.telegram,
+      pokeAfterMinutes: pokeAfterMinutes ?? this.pokeAfterMinutes,
       pokeQuietFrom: pokeQuietFrom ?? this.pokeQuietFrom,
       pokeQuietUntil: pokeQuietUntil ?? this.pokeQuietUntil,
-      pokeRepeat: pokeRepeat ?? this.pokeRepeat,
+      pokeAgainMinutes: pokeAgainMinutes ?? this.pokeAgainMinutes,
+      pokeDailyCap: pokeDailyCap ?? this.pokeDailyCap,
     );
   }
 
@@ -972,14 +989,22 @@ class AppSettings {
     'freeGpuForDrawing': freeGpuForDrawing,
     'draw': draw.toJson(),
     'calendar': calendar.toJson(),
-    'pokeAfterHours': pokeAfterHours,
+    'telegram': telegram.toJson(),
+    'pokeAfterMinutes': pokeAfterMinutes,
     'pokeQuietFrom': pokeQuietFrom,
     'pokeQuietUntil': pokeQuietUntil,
-    'pokeRepeat': pokeRepeat,
+    'pokeAgainMinutes': pokeAgainMinutes,
+    'pokeDailyCap': pokeDailyCap,
   };
 
   factory AppSettings.fromJson(Map<String, Object?> json) {
     const d = AppSettings();
+    // Older settings counted pokes in whole hours and repeated them with a
+    // switch.
+    final oldHours = json['pokeAfterHours'] as int?;
+    final pokeAfter =
+        json['pokeAfterMinutes'] as int? ??
+        (oldHours != null ? oldHours * 60 : d.pokeAfterMinutes);
     return AppSettings(
       companionName: json['companionName'] as String? ?? d.companionName,
       pronouns: json['pronouns'] as String? ?? d.pronouns,
@@ -1088,10 +1113,14 @@ class AppSettings {
           json['freeGpuForDrawing'] as bool? ?? d.freeGpuForDrawing,
       draw: DrawPanelPrefs.fromJson(json['draw']),
       calendar: CalendarPrefs.fromJson(json['calendar']),
-      pokeAfterHours: json['pokeAfterHours'] as int? ?? d.pokeAfterHours,
+      telegram: TelegramPrefs.fromJson(json['telegram']),
+      pokeAfterMinutes: pokeAfter,
       pokeQuietFrom: json['pokeQuietFrom'] as int? ?? d.pokeQuietFrom,
       pokeQuietUntil: json['pokeQuietUntil'] as int? ?? d.pokeQuietUntil,
-      pokeRepeat: json['pokeRepeat'] as bool? ?? d.pokeRepeat,
+      pokeAgainMinutes:
+          json['pokeAgainMinutes'] as int? ??
+          (json['pokeRepeat'] == true ? pokeAfter : d.pokeAgainMinutes),
+      pokeDailyCap: json['pokeDailyCap'] as int? ?? d.pokeDailyCap,
     );
   }
 }

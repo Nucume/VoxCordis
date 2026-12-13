@@ -30,6 +30,7 @@ import 'data/voces/voces_models.dart';
 import 'data/skills/skill_tools.dart';
 import 'features/chat/chat_controller.dart';
 import 'features/phone/phone_api.dart';
+import 'features/telegram/telegram_bridge.dart';
 import 'services/calendar/calendar_service.dart';
 import 'services/calendar/calendar_tools.dart';
 import 'services/changelog.dart';
@@ -52,6 +53,7 @@ import 'services/story/story_keeper.dart';
 import 'services/system/background.dart';
 import 'services/system/desktop_notifier.dart';
 import 'services/system/system_tools.dart';
+import 'services/github.dart';
 import 'services/updater.dart';
 import 'services/voces/story_session.dart';
 import 'services/web/headless_browser.dart';
@@ -67,6 +69,11 @@ class AppServices {
   }) {
     _use(db);
     runtime.installer.note = (m) => log.add(LogKind.errors, m);
+    // Every GitHub request gets a line, and a used-up API limit is
+    // remembered across restarts.
+    GitHub.instance
+      ..useStateFile(File(p.join(runtime.supportDir.path, 'github.json')))
+      ..log = (m, {error = false}) => log.add(LogKind.github, m, error: error);
     final s = settings.value;
     vocesOpen.value =
         s.vocesMundi && s.openOnStart == OpenOnStart.lastPlace && s.lastInVoces;
@@ -629,6 +636,10 @@ class AppServices {
   /// once turned on in Settings → Connections.
   late final phone = PhoneApi(this);
 
+  /// The Telegram bot that texts the human, once connected in Settings →
+  /// Connections.
+  late final telegram = TelegramBridge(this);
+
   /// The calendar connected in Settings → Connections.
   late final calendar = CalendarService(
     settings: () => settings.value,
@@ -669,6 +680,10 @@ class AppServices {
   /// Bumped whenever memories change, so open views can reload.
   final memoryRevision = ValueNotifier(0);
   void memoryChanged() => memoryRevision.value++;
+
+  /// Bumped when the Voces Mundi library changes from elsewhere (a
+  /// phone), so the window's Voces Mundi reads it again.
+  final vocesChanged = ValueNotifier(0);
 
   /// Bumped whenever the companion's background picture is set or removed,
   /// so the window repaints it.

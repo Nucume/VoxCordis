@@ -17,6 +17,7 @@ import '../../services/import/soulkyn_link.dart';
 import '../../services/import/untrusted_text.dart';
 import '../../services/system/system_tools.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 enum ImportSource {
   nemini(
@@ -172,7 +173,7 @@ class _ImportSourcesState extends State<ImportSources> {
               trailing: _busy == s
                   ? const SizedBox.square(
                       dimension: 20,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CalmSpinner(strokeWidth: 2),
                     )
                   : const Icon(Icons.chevron_right_rounded),
               enabled: _busy == null,
@@ -792,7 +793,7 @@ class _SoulkynImportDialogState extends State<SoulkynImportDialog> {
                 children: [
                   const SizedBox.square(
                     dimension: 16,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CalmSpinner(strokeWidth: 2),
                   ),
                   const SizedBox(width: 10),
                   Expanded(
@@ -986,7 +987,7 @@ class _SoulkynImportDialogState extends State<SoulkynImportDialog> {
             child: _busy
                 ? const SizedBox.square(
                     dimension: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CalmSpinner(strokeWidth: 2),
                   )
                 : const Text('Import'),
           ),
@@ -1086,7 +1087,7 @@ class _PortraitDownloadState extends State<PortraitDownload> {
           icon: _downloading
               ? const SizedBox.square(
                   dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 )
               : const Icon(Icons.download_rounded),
           label: Text(

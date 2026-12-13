@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../../app_scope.dart';
 import '../../data/database_key.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// Settings → Privacy: chats set aside by "I lost the key" on the unlock
 /// screen. With their key (one this computer kept, or the human's copy)
@@ -164,7 +165,7 @@ class _LockedChatsSectionState extends State<LockedChatsSection> {
               icon: _busy == folder.path
                   ? const SizedBox.square(
                       dimension: 16,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CalmSpinner(strokeWidth: 2),
                     )
                   : const Icon(Icons.restore_rounded),
               label: const Text('Bring them back'),

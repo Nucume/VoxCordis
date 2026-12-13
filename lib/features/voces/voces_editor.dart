@@ -4,6 +4,8 @@ import 'package:flutter/services.dart';
 import '../../app_scope.dart';
 import '../../services/voces/describer.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
+import '../../widgets/calm_progress.dart';
 
 /// The editors for worlds and characters: a page in Voces Mundi's main
 /// panel, with its parts listed on the left and a live preview on the
@@ -361,20 +363,22 @@ class _NavItem extends StatelessWidget {
           duration: const Duration(milliseconds: 200),
           height: 40,
           padding: const EdgeInsets.symmetric(horizontal: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(12),
-            gradient: on
-                ? LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      accent.withValues(alpha: 0.26),
-                      accent.withValues(alpha: 0.12),
-                    ],
-                  )
-                : null,
-            border: Border.all(
-              color: on ? accent.withValues(alpha: 0.5) : Colors.transparent,
+          decoration: BakedDecoration(
+            BoxDecoration(
+              borderRadius: BorderRadius.circular(12),
+              gradient: on
+                  ? LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        accent.withValues(alpha: 0.26),
+                        accent.withValues(alpha: 0.12),
+                      ],
+                    )
+                  : null,
+              border: Border.all(
+                color: on ? accent.withValues(alpha: 0.5) : Colors.transparent,
+              ),
             ),
           ),
           child: Row(
@@ -438,24 +442,26 @@ class EditorCard extends StatelessWidget {
         : (0.075, 0.025, 0.12);
     return Container(
       padding: padding,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(18),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: [
-            sheen.withValues(alpha: top),
-            sheen.withValues(alpha: bottom),
+      decoration: BakedDecoration(
+        BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [
+              sheen.withValues(alpha: top),
+              sheen.withValues(alpha: bottom),
+            ],
+          ),
+          border: Border.all(color: sheen.withValues(alpha: edge)),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: light ? 0.05 : 0.14),
+              blurRadius: 16,
+              offset: const Offset(0, 6),
+            ),
           ],
         ),
-        border: Border.all(color: sheen.withValues(alpha: edge)),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: light ? 0.05 : 0.14),
-            blurRadius: 16,
-            offset: const Offset(0, 6),
-          ),
-        ],
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -650,7 +656,7 @@ class _DescribeBoxState extends State<DescribeBox> {
                   icon: _busy
                       ? const SizedBox.square(
                           dimension: 16,
-                          child: CircularProgressIndicator(strokeWidth: 2),
+                          child: CalmSpinner(strokeWidth: 2),
                         )
                       : const Icon(Icons.auto_awesome_rounded, size: 18),
                   label: Text(_busy ? 'Writing…' : 'Fill it in'),

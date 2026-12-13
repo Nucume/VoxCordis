@@ -7,6 +7,7 @@ import 'package:archive/archive_io.dart';
 import 'package:http/http.dart' as http;
 import 'package:path/path.dart' as p;
 
+import '../github.dart';
 import '../runtime/download.dart';
 import '../runtime/runtime_installer.dart';
 import '../runtime/signed_release_asset.dart';
@@ -271,15 +272,12 @@ class SdInstaller {
     await staging.create(recursive: true);
     for (final asset in files) {
       final zip = File(p.join(dir.parent.path, '.download', asset.file));
-      await downloadFile(
-        _http,
-        Uri.parse(
-          'https://github.com/leejet/stable-diffusion.cpp/releases/download/'
-          '$pinnedTag/${asset.file}',
-        ),
-        zip,
-        onProgress: onProgress,
+      final url = Uri.parse(
+        'https://github.com/leejet/stable-diffusion.cpp/releases/download/'
+        '$pinnedTag/${asset.file}',
       );
+      GitHub.instance.download(url, 'drawing (sd-cli)');
+      await downloadFile(_http, url, zip, onProgress: onProgress);
       await verifySha256(zip, asset.sha256);
       await extractFileToDisk(zip.path, staging.path);
       await zip.delete();

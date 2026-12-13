@@ -25,6 +25,7 @@ class ImportedCharacter {
     this.notes = const [],
     this.nemini,
     this.cardType,
+    this.chatExamples = const [],
   }) : looks = looks ?? {for (final k in DeskFiles.looksKeys) k: ''};
 
   /// Whether the companion is asked to rewrite the imported prose in its
@@ -71,6 +72,13 @@ class ImportedCharacter {
   /// Soulkyn's card type when it isn't a single Kyn: `rpg`, `world`,
   /// `multiple` or `dll`. Voces Mundi makes an RPG or world card a world.
   final String? cardType;
+
+  /// The card's chat examples, one passage each (Soulkyn has four boxes of
+  /// up to [maxExampleChars]). Also in [sections] as "How I talk".
+  final List<String> chatExamples;
+
+  /// Longest chat example kept.
+  static const maxExampleChars = 900;
 
   /// Memories, chat and files still inside a Nemini ZIP.
   final NeminiExtras? nemini;

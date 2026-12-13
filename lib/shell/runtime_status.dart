@@ -4,6 +4,7 @@ import '../app_scope.dart';
 import '../data/settings.dart';
 import '../services/runtime/runtime_controller.dart';
 import '../theme/app_theme.dart';
+import '../widgets/calm_progress.dart';
 
 /// Shows whether the companion's model is loaded; tap to load it or to retry
 /// after an error. [dot] is the small light on the portrait or by the name;
@@ -88,7 +89,7 @@ class RuntimeStatus extends StatelessWidget {
                 height: edge,
                 child: Padding(
                   padding: EdgeInsets.all(dot ? size / 8 : 0),
-                  child: CircularProgressIndicator(
+                  child: CalmSpinner(
                     strokeWidth: dot ? size / 7 : 2,
                     value: runtime.progress,
                     color: color,

@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:companion/services/github.dart';
 import 'package:companion/services/runtime/download.dart';
 import 'package:companion/services/updater.dart';
 import 'package:crypto/crypto.dart' show sha256;
@@ -9,6 +10,8 @@ import 'package:http/testing.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  setUp(GitHub.instance.reset);
+
   test('version order', () {
     expect(compareVersions('0.2.0', '0.1.9'), greaterThan(0));
     expect(compareVersions('0.1.10', '0.1.9'), greaterThan(0));
@@ -289,5 +292,84 @@ void main() {
         'quit',
       ]);
     });
+  });
+
+  test('with the API limit used up, the update is found on github.com and '
+      'the API is not asked again', () async {
+    var apiCalls = 0;
+    final sha = 'ef' * 32;
+    final client = MockClient((req) async {
+      final u = req.url.toString();
+      if (req.url.host == 'api.github.com') {
+        apiCalls++;
+        return http.Response(
+          '{"message":"API rate limit exceeded"}',
+          403,
+          headers: {'x-ratelimit-remaining': '0'},
+        );
+      }
+      if (u.endsWith('/releases/latest')) {
+        return http.Response(
+          '',
+          302,
+          headers: {
+            'location': 'https://github.com/$updateRepo/releases/tag/v99.0.0',
+          },
+        );
+      }
+      if (u.contains('/expanded_assets/v99.0.0')) {
+        const base =
+            'releases/download/v99.0.0/VoxCordis-99.0.0-x86_64.AppImage';
+        return http.Response(
+          '<a href="/$updateRepo/$base">a</a>'
+          '<clipboard-copy aria-label="Copy to clipboard digest for '
+          'VoxCordis-99.0.0-x86_64.AppImage" value="sha256:$sha">'
+          '</clipboard-copy><a href="/$updateRepo/$base.sig">s</a>',
+          200,
+        );
+      }
+      if (u.endsWith('/releases.atom')) {
+        return http.Response(
+          '<entry><link href="https://github.com/$updateRepo/releases/tag/v99.0.0"/>'
+          '<content type="html">&lt;p&gt;Big news&lt;/p&gt;</content></entry>',
+          200,
+        );
+      }
+      return http.Response('', 404);
+    });
+    final u = Updater(
+      client: client,
+      environment: {'APPIMAGE': '/tmp/VoxCordis.AppImage'},
+    );
+    final info = await u.check();
+    expect(u.status, UpdateStatus.available, reason: u.error);
+    expect(info!.version, '99.0.0');
+    expect(info.notes, 'Big news');
+    expect(info.assetSha256, sha);
+    expect(info.assetUrl, endsWith('/VoxCordis-99.0.0-x86_64.AppImage'));
+    expect(info.signatureUrl, endsWith('.AppImage.sig'));
+    expect(info.canInstall, isTrue);
+
+    await u.check();
+    expect(apiCalls, 1);
+  });
+
+  test('a signature alone is enough to install once the key is built in', () {
+    const info = UpdateInfo(
+      version: '1.0.0',
+      notes: '',
+      pageUrl: '',
+      assetUrl: 'https://github.com/x/y/a.AppImage',
+      signatureUrl: 'https://github.com/x/y/a.AppImage.sig',
+      signatureRequired: true,
+    );
+    expect(info.canInstall, isTrue);
+    const unsigned = UpdateInfo(
+      version: '1.0.0',
+      notes: '',
+      pageUrl: '',
+      assetUrl: 'https://github.com/x/y/a.AppImage',
+    );
+    expect(unsigned.canInstall, isFalse);
   });
 }

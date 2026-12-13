@@ -43,8 +43,10 @@ class RuntimeController extends ChangeNotifier {
     http.Client? client,
     @visibleForTesting Future<int?> Function()? nvidiaDriver,
     @visibleForTesting Duration? loadTimeout,
+    @visibleForTesting DateTime Function()? clock,
   }) : _http = client ?? http.Client(),
        _loadTimeoutOverride = loadTimeout,
+       _clock = clock ?? DateTime.now,
        installer = RuntimeInstaller(
          supportDir,
          client: client,
@@ -57,6 +59,22 @@ class RuntimeController extends ChangeNotifier {
 
   /// Used in place of the time a model is given to load, for tests.
   final Duration? _loadTimeoutOverride;
+  final DateTime Function() _clock;
+
+  /// How long typing leaves a model alone after it failed to load. Each try
+  /// reads the whole model, gigabytes, and with too little memory (a card
+  /// lent to a virtual machine, say) that pushes everything else out to
+  /// swap while the person types, only to fail again. Sending a message
+  /// or tapping the status light still tries at once.
+  static const warmRetryAfter = Duration(minutes: 10);
+
+  /// The model setup that last failed to start, and when.
+  _ServerConfig? _failedConfig;
+  DateTime? _failedAt;
+
+  /// Starts begun, for tests.
+  @visibleForTesting
+  int startAttempts = 0;
 
   /// The graphics card, looked up once, for model recommendations.
   late final Future<GpuInfo> gpu = GpuInfo.detect();
@@ -109,13 +127,7 @@ class RuntimeController extends ChangeNotifier {
     if (_drawing case final drawing?) {
       return drawing.then((_) => ensureReady(s));
     }
-    final config = (
-      model: modelPath,
-      ctx: s.contextSize,
-      gpu: s.useGpu,
-      template: ChatFormat.templateFor(s),
-      mmproj: ModelCatalog.mmprojFor(s),
-    );
+    final config = _configFor(s, modelPath);
     final server = _server;
     if (server != null && _serverConfig == config) {
       return Future.value(_target(server));
@@ -136,12 +148,31 @@ class RuntimeController extends ChangeNotifier {
     });
   }
 
+  static _ServerConfig _configFor(AppSettings s, String modelPath) => (
+    model: modelPath,
+    ctx: s.contextSize,
+    gpu: s.useGpu,
+    template: ChatFormat.templateFor(s),
+    mmproj: ModelCatalog.mmprojFor(s),
+  );
+
+  /// Whether [s]'s model failed to start less than [warmRetryAfter] ago.
+  bool _failedLately(AppSettings s) {
+    final at = _failedAt;
+    final path = s.modelPath;
+    if (at == null || path == null) return false;
+    return _failedConfig == _configFor(s, path) &&
+        _clock().difference(at) < warmRetryAfter;
+  }
+
   LlmTarget _target(LlamaServer s) =>
       (baseUrl: s.baseUrl, model: LlamaServer.modelAlias, apiKey: s.apiKey);
 
   Future<LlmTarget> _start(_ServerConfig config) async {
     error = null;
+    startAttempts++;
     try {
+      await stopLeftovers();
       await stop();
       if (!await File(config.model).exists()) {
         throw StateError('Model file not found: ${config.model}');
@@ -171,10 +202,7 @@ class RuntimeController extends ChangeNotifier {
             chatTemplateFile: template,
             mmprojPath: config.mmproj,
             timeout: _loadTimeout(config.model),
-            onSpawn: (pid) {
-              _pidFile.parent.createSync(recursive: true);
-              _pidFile.writeAsStringSync('$pid');
-            },
+            onSpawn: (pid) => _spawned(_pidFile, pid),
           );
         },
         installing: () {
@@ -198,10 +226,14 @@ class RuntimeController extends ChangeNotifier {
           _set(RuntimeState.error);
         }),
       );
+      _failedConfig = null;
+      _failedAt = null;
       _set(RuntimeState.ready);
       return _target(server);
     } catch (e) {
       error = '$e';
+      _failedConfig = config;
+      _failedAt = _clock();
       _set(RuntimeState.error);
       rethrow;
     }
@@ -297,12 +329,17 @@ class RuntimeController extends ChangeNotifier {
 
   /// The human is active (typing, or a reply just ended). With
   /// [AppSettings.freeGpuWhenIdle] on, the built-in model loads if it was
-  /// let go ([warm]), and both models unload after [idleUnload] of quiet.
+  /// let go ([warm]; not again for [warmRetryAfter] after it failed to), and
+  /// both models unload after [idleUnload] of quiet.
   void touch(AppSettings s, {bool warm = false}) {
     _idleTimer?.cancel();
     _idleTimer = null;
     if (s.llmMode != LlmMode.builtIn || !s.freeGpuWhenIdle) return;
-    if (warm && _server == null && s.modelPath != null && _drawing == null) {
+    if (warm &&
+        _server == null &&
+        s.modelPath != null &&
+        _drawing == null &&
+        !_failedLately(s)) {
       ensureReady(s).ignore();
     }
     if (_holds > 0 || keepLoaded) return;
@@ -356,10 +393,35 @@ class RuntimeController extends ChangeNotifier {
     await stop();
   }
 
-  /// Stops the chat model, Eyes and Recall, when the app closes.
+  /// Set once the app is closing: a server that only starts now is stopped
+  /// as soon as it has a process.
+  bool _closing = false;
+
+  /// Stops the chat model, Eyes and Recall, when the app closes. Also one
+  /// that is still loading: left alone, it went on loading after the app
+  /// had gone and held the graphics card until the next start.
   Future<void> stopAll() async {
+    _closing = true;
     await freeGpu();
     await stopRecall();
+    await Future.wait([for (final f in _pidFiles) _killStale(f)]);
+  }
+
+  /// Stops servers an earlier run left behind (one still loading when it
+  /// quit, a crash), and waits until they have let go of the graphics card.
+  /// Once per run; every start waits for it.
+  Future<void> stopLeftovers() =>
+      _leftovers ??= Future.wait([for (final f in _pidFiles) _killStale(f)]);
+  Future<void>? _leftovers;
+
+  List<File> get _pidFiles => [_pidFile, _eyesPidFile, _recallPidFile];
+
+  /// Writes down the pid of a server that just started, so a later run can
+  /// stop it if this one doesn't; stops it at once if the app is closing.
+  void _spawned(File pidFile, int pid) {
+    pidFile.parent.createSync(recursive: true);
+    pidFile.writeAsStringSync('$pid');
+    if (_closing) Process.killPid(pid);
   }
 
   File get _pidFile => File('${installer.installDir.parent.path}/server.pid');
@@ -386,6 +448,7 @@ class RuntimeController extends ChangeNotifier {
     final running = _recall;
     if (running != null && _recallConfig == path) return Future.value(running);
     return _recallStarting ??= () async {
+      await stopLeftovers();
       await stopRecall(keepTimer: true);
       final binary =
           await installer.find() ?? await installer.ensureInstalled();
@@ -400,10 +463,7 @@ class RuntimeController extends ChangeNotifier {
           // On the processor: a text embeds in a moment there, and the
           // graphics card stays the chat model's.
           useGpu: false,
-          onSpawn: (pid) {
-            _recallPidFile.parent.createSync(recursive: true);
-            _recallPidFile.writeAsStringSync('$pid');
-          },
+          onSpawn: (pid) => _spawned(_recallPidFile, pid),
         );
       });
       _recall = server;
@@ -435,13 +495,31 @@ class RuntimeController extends ChangeNotifier {
   }
 
   /// A crash or a killed app can leave a server behind holding GPU memory.
-  /// Its pid was written down at start; stop it if it is still running.
+  /// Its pid was written down at start; stop it if it is still running, and
+  /// wait until it has gone, so the next model has the card to itself.
   Future<void> _killStale(File pidFile) async {
-    if (!await pidFile.exists()) return;
-    final pid = int.tryParse((await pidFile.readAsString()).trim());
-    await pidFile.delete();
-    if (pid == null || !await _isLlamaServer(pid)) return;
-    Process.killPid(pid);
+    try {
+      if (!await pidFile.exists()) return;
+      final pid = int.tryParse((await pidFile.readAsString()).trim());
+      await pidFile.delete();
+      if (pid == null || !await _isLlamaServer(pid)) return;
+      Process.killPid(pid);
+      if (await _gone(pid, const Duration(seconds: 5))) return;
+      Process.killPid(pid, ProcessSignal.sigkill);
+      await _gone(pid, const Duration(seconds: 2));
+    } on FileSystemException {
+      // Another start got to the file first.
+    }
+  }
+
+  /// Whether llama-server [pid] ended within [wait].
+  static Future<bool> _gone(int pid, Duration wait) async {
+    final until = DateTime.now().add(wait);
+    while (DateTime.now().isBefore(until)) {
+      if (!await _isLlamaServer(pid)) return true;
+      await Future<void>.delayed(const Duration(milliseconds: 100));
+    }
+    return !await _isLlamaServer(pid);
   }
 
   static Future<bool> _isLlamaServer(int pid) async {
@@ -543,6 +621,7 @@ class RuntimeController extends ChangeNotifier {
       return Future.value(running);
     }
     return _eyesStarting ??= () async {
+      await stopLeftovers();
       await stopEyes();
       final binary =
           await installer.find() ?? await installer.ensureInstalled();
@@ -556,10 +635,7 @@ class RuntimeController extends ChangeNotifier {
           contextSize: 8192,
           useGpu: gpu,
           timeout: _loadTimeout(files.model),
-          onSpawn: (pid) {
-            _eyesPidFile.parent.createSync(recursive: true);
-            _eyesPidFile.writeAsStringSync('$pid');
-          },
+          onSpawn: (pid) => _spawned(_eyesPidFile, pid),
         );
       });
       _eyes = server;

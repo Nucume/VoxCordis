@@ -13,6 +13,7 @@ import '../../services/images/image_catalog.dart';
 import '../../services/images/image_engine.dart';
 import '../../services/images/picture_info.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 import '../images/draw_panel.dart';
 import 'voces_widgets.dart';
 
@@ -462,7 +463,7 @@ class _Preview extends StatelessWidget {
                         if (drawing)
                           const SizedBox.square(
                             dimension: 28,
-                            child: CircularProgressIndicator(strokeWidth: 2.5),
+                            child: CalmSpinner(strokeWidth: 2.5),
                           )
                         else
                           Icon(
@@ -523,7 +524,7 @@ class _Preview extends StatelessWidget {
                     child: const Center(
                       child: SizedBox.square(
                         dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
+                        child: CalmSpinner(strokeWidth: 2),
                       ),
                     ),
                   ),

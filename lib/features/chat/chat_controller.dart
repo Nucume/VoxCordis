@@ -189,7 +189,8 @@ class ChatController extends ChangeNotifier {
   /// Sends a message. [images] are picture files and [files] text files
   /// the human shares: each is copied into the companion's folder and
   /// named in the message. [via] is `phone` for a message written on a
-  /// phone: its reply gets no computer tools.
+  /// phone, `telegram` for one sent in Telegram: its reply gets no computer
+  /// tools.
   Future<void> send(
     String text, {
     List<String> images = const [],
@@ -947,13 +948,20 @@ class ChatController extends ChangeNotifier {
   /// Whether this reply is a scheduled one, with nobody there to approve.
   bool _unattended = false;
 
-  /// Whether this reply answers a message written on a phone: no computer
-  /// tools, and its questions go to the phone.
+  /// Whether this reply answers a message written on a phone, in the
+  /// phone page or Telegram: no computer tools, and its questions go there.
   bool _fromPhone = false;
+
+  /// Where the message this reply answers was written (`via`).
+  String? _replyVia;
 
   /// A reply to a phone's message is being written: what it asks to do
   /// should be asked on the phone.
-  bool get forPhone => busy && _fromPhone;
+  bool get forPhone => busy && _replyVia == 'phone';
+
+  /// A reply to a message written in Telegram is being written: what it
+  /// asks to do should be asked there.
+  bool get forTelegram => busy && _replyVia == 'telegram';
 
   /// Writes a due reminder in the chat, or does a scheduled task and says
   /// how it went. Null when a reply is being written; the scheduler tries
@@ -997,20 +1005,22 @@ class ChatController extends ChangeNotifier {
   /// failed leaves no error in the chat and waits for the next quiet spell.
   Future<ScheduledOutcome?> poke({DateTime? now, Random? random}) async {
     final s = _services.settings.value;
-    final hours = s.pokeAfterHours;
+    final after = s.pokeAfterMinutes;
     now ??= DateTime.now();
-    if (busy || hours <= 0) return null;
-    if (_pokeTried case final t? when now.difference(t).inHours < hours) {
+    if (busy || after <= 0) return null;
+    if (_pokeTried case final t?
+        when now.difference(t) < Poke.retryAfter(after, s.pokeAgainMinutes)) {
       return null;
     }
     final recent = await _services.messages.recent(limit: 200);
     if (!Poke.due(
       recent,
       now,
-      hours,
+      afterMinutes: after,
+      againMinutes: s.pokeAgainMinutes,
+      dailyCap: s.pokeDailyCap,
       quietFrom: s.pokeQuietFrom,
       quietUntil: s.pokeQuietUntil,
-      repeat: s.pokeRepeat,
     )) {
       return null;
     }
@@ -1023,7 +1033,12 @@ class ChatController extends ChangeNotifier {
     final idea = Poke.pick(tools, random);
     await _respond(
       null,
-      poke: Poke.note(idea, humanName(s), now.difference(recent.last.ts)),
+      poke: Poke.note(
+        idea,
+        humanName(s),
+        now.difference(recent.last.ts),
+        unanswered: Poke.unanswered(recent),
+      ),
     );
     final last = messages.lastOrNull;
     if (error == null &&
@@ -1071,7 +1086,8 @@ class ChatController extends ChangeNotifier {
     final sourceIds = [?userMsg?.id];
     _readWeb = false;
     _unattended = scheduled?.kind == ScheduleKind.task || poke != null;
-    _fromPhone = userMsg?.via == 'phone';
+    _replyVia = userMsg?.via;
+    _fromPhone = const {'phone', 'telegram'}.contains(_replyVia);
     // A summary being written would keep this reply waiting.
     _services.storyKeeper.cancel();
     final droppedLesson = lessonOffer?.thinking ?? false;

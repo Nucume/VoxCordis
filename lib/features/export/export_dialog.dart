@@ -7,6 +7,7 @@ import '../../app_scope.dart';
 import '../../data/database_key.dart';
 import '../../services/export/companion_export.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// Exports the current companion to a ZIP ([CompanionExport]): what goes
 /// in, and a password, which is on by default because the ZIP leaves the
@@ -220,7 +221,7 @@ class _ExportDialogState extends State<ExportDialog> {
           icon: _busy
               ? const SizedBox.square(
                   dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 )
               : const Icon(Icons.ios_share_rounded, size: 18),
           label: Text(_busy ? 'Exporting…' : 'Export…'),

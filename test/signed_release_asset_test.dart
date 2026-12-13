@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:companion/services/github.dart';
 import 'package:companion/services/updater.dart' show updateRepo;
 import 'package:companion/services/runtime/signed_release_asset.dart';
 
@@ -14,6 +15,7 @@ Map<String, Object?> _asset(String name) => {
 
 void main() {
   const asset = 'sd-cli-cuda-master-920-2f88688-linux-x64.tar.gz';
+  setUp(GitHub.instance.reset);
 
   test('takes the newest release that has the signed asset', () {
     final releases = [

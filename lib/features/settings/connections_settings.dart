@@ -8,6 +8,7 @@ import '../../services/calendar/calendar_event.dart';
 import '../../services/calendar/calendar_tools.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 import 'model_picker.dart' show InfoIcon;
 import 'settings_text.dart';
 
@@ -289,7 +290,7 @@ class _ConnectionsSettingsState extends State<ConnectionsSettings> {
       if (calendars == null)
         const Padding(
           padding: EdgeInsets.all(12),
-          child: Center(child: CircularProgressIndicator()),
+          child: Center(child: CalmSpinner()),
         )
       else ...[
         if (_listError case final e?) ...[
@@ -402,7 +403,7 @@ class _ConnectionsSettingsState extends State<ConnectionsSettings> {
           ? const SizedBox(
               width: 16,
               height: 16,
-              child: CircularProgressIndicator(strokeWidth: 2),
+              child: CalmSpinner(strokeWidth: 2),
             )
           : Icon(icon, size: 18),
       label: Text(label),

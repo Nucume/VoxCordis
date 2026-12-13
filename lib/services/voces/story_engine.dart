@@ -376,6 +376,22 @@ class StoryEngine {
     system.writeln();
     system.writeln('# The world');
     if (w.setting.trim().isNotEmpty) system.writeln(w.setting.trim());
+    final examples = w.promptExamples;
+    if (who == null && examples.isNotEmpty) {
+      system
+        ..writeln()
+        ..writeln('# How scenes read here (style only)')
+        ..writeln(
+          'These samples show the voice, layout and pacing to write in. '
+          'Never reuse their names, places or events.',
+        );
+      for (var n = 0; n < examples.length; n++) {
+        system
+          ..writeln('Example ${n + 1}:')
+          ..writeln(examples[n]);
+      }
+      system.writeln();
+    }
     system.writeln(
       ContentRules.forStory(
         world: w,
@@ -574,6 +590,17 @@ class StoryEngine {
       if (at >= 0) text = text.substring(0, at).trim();
     }
     return text;
+  }
+
+  /// [text] up to the end of its last whole sentence, with the quote
+  /// marks, asterisks or brackets that close it: for a reply that ran out
+  /// of room mid-sentence. Kept whole when no sentence ends in it.
+  static String toLastSentence(String text) {
+    final ends = RegExp(
+      '[.!?\u2026]["\'\u201D\u2019*_)\\]]*(?=\\s|\$)',
+    ).allMatches(text);
+    if (ends.isEmpty) return text.trim();
+    return text.substring(0, ends.last.end).trim();
   }
 
   /// A narrator reply split into a new place (from a "Place:" first line)

@@ -46,6 +46,11 @@ LlmClient chatClient(
   client: client,
 );
 
+/// How a streamed reply finished: the server's finish reason (`stop`,
+/// `length`…, null when it gave none) and how many characters of thinking
+/// came before it.
+typedef StreamEnd = ({String? finish, int thought});
+
 /// Runs [body] with the chat model loaded, and kept loaded until it ends
 /// however long that takes.
 Future<T> withChatModel<T>(
@@ -67,6 +72,12 @@ Future<T> withChatModel<T>(
 /// is started again and the question asked once more.
 class ModelCalls {
   ModelCalls({required this.runtime, required this.settings, this.log});
+
+  /// Most tokens one streamed reply may take, thinking included: as much
+  /// as a companion reply gets. A model that thinks (llama-server turns
+  /// thinking on for Gemma 4 finetunes like Artemis) spent most of the
+  /// 1200 story turns used to get, and the reply stopped mid-sentence.
+  static const replyTokens = 4096;
 
   final RuntimeController runtime;
   final AppSettings Function() settings;
@@ -152,13 +163,18 @@ class ModelCalls {
   /// With [again], a reply cut short by a dropped connection is written
   /// once more from its start: [again] is called first, for the listener
   /// to throw away the pieces it has. Without it the drop is an error.
+  ///
+  /// [ended] hears how a reply that came to its end finished, before the
+  /// stream closes: `length` when it ran out of room. [maxTokens] counts
+  /// the model's thinking too, which isn't passed on.
   Stream<String> stream(
     String system,
     String user, {
     List<String> stop = const [],
-    int maxTokens = 1200,
+    int maxTokens = replyTokens,
     String what = 'A story turn',
     void Function()? again,
+    void Function(StreamEnd end)? ended,
   }) {
     final connection = http.Client();
     // Set when the listener left: nothing more is asked of the model, and
@@ -180,11 +196,25 @@ class ModelCalls {
             stallWait: const Duration(minutes: 2),
             client: connection,
           );
+          var thought = 0;
+          var written = 0;
           try {
             await for (final e in client.chat(_asked(system, user))) {
               if (cancelled) return;
-              if (e is TextDelta) out.add(e.text);
+              if (e is TextDelta) {
+                written += e.text.length;
+                out.add(e.text);
+              }
+              if (e is ReasoningDelta) thought += e.text.length;
             }
+            final end = (finish: client.finishReason, thought: thought);
+            log?.add(
+              LogKind.thinking,
+              '$what: the model wrote $written characters'
+              '${thought > 0 ? ' after $thought characters of thinking' : ''}'
+              '${end.finish == 'length' ? ', and ran out of room' : ''}.',
+            );
+            ended?.call(end);
             return;
           } on http.ClientException catch (e) {
             if (cancelled) return;

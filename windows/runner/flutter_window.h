@@ -12,6 +12,10 @@
 
 #include "win32_window.h"
 
+// Set on the window once VoxCordis has begun to quit: a second launch then
+// waits for this copy to go instead of bringing the window back.
+inline constexpr wchar_t kQuittingProp[] = L"VoxCordis.Quitting";
+
 // A window that does nothing but host a Flutter view.
 class FlutterWindow : public Win32Window {
  public:

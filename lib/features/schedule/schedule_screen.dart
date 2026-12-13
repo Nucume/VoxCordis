@@ -5,6 +5,7 @@ import '../../app_scope.dart';
 import '../../data/schedule/schedule_repository.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 
 /// The companion's reminders and planned tasks, and what the tasks did:
 /// see them, pause or delete them, or add one by hand.
@@ -139,7 +140,7 @@ class _ScheduleScreenState extends State<ScheduleScreen> {
         ),
         const SizedBox(height: 16),
         if (_loading)
-          const Center(child: CircularProgressIndicator())
+          const Center(child: CalmSpinner())
         else if (_all.isEmpty)
           _Empty(name: name)
         else ...[

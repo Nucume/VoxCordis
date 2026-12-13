@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 
 import '../../data/settings.dart';
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 
 /// One page of Settings, as its tab shows it.
 typedef SettingsPage = ({String label, IconData icon});
@@ -21,36 +22,38 @@ class SettingsTabBar extends StatelessWidget {
   static const _railGap = 2.0;
   static const _pad = 5.0;
 
-  static BoxDecoration _glass(
+  static Decoration _glass(
     BuildContext context,
     double radius, {
     bool sheen = true,
   }) {
     final palette = context.palette;
     final accent = Theme.of(context).colorScheme.primary;
-    return BoxDecoration(
-      borderRadius: BorderRadius.circular(radius),
-      color: palette.glass,
-      border: Border.all(color: palette.glassBorder),
-      // Across a long thin bar the sheen reads as a stripe.
-      gradient: !sheen
-          ? null
-          : LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [accent.withValues(alpha: 0.10), ...palette.glassSheen],
+    return BakedDecoration(
+      BoxDecoration(
+        borderRadius: BorderRadius.circular(radius),
+        color: palette.glass,
+        border: Border.all(color: palette.glassBorder),
+        // Across a long thin bar the sheen reads as a stripe.
+        gradient: !sheen
+            ? null
+            : LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [accent.withValues(alpha: 0.10), ...palette.glassSheen],
+              ),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(
+              alpha: Theme.of(context).brightness == Brightness.dark
+                  ? 0.25
+                  : 0.06,
             ),
-      boxShadow: [
-        BoxShadow(
-          color: Colors.black.withValues(
-            alpha: Theme.of(context).brightness == Brightness.dark
-                ? 0.25
-                : 0.06,
+            blurRadius: 24,
+            offset: const Offset(0, 10),
           ),
-          blurRadius: 24,
-          offset: const Offset(0, 10),
-        ),
-      ],
+        ],
+      ),
     );
   }
 

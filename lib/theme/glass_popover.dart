@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter/material.dart';
 
 import 'app_theme.dart';
+import 'baked_paint.dart';
 
 /// The frosted panel the companion menu and every picker open in: it fades
 /// in, settles from a little smaller and unfolds from its [alignment] edge.
@@ -71,18 +72,22 @@ class GlassPopoverPanel extends StatelessWidget {
             child: BackdropFilter(
               filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
               child: DecoratedBox(
-                decoration: BoxDecoration(
-                  borderRadius: r,
-                  color: palette.glass,
-                  border: Border.all(color: palette.glassBorder),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [
-                      accent.withValues(alpha: 0.14),
-                      ...palette.glassSheen,
-                    ],
+                decoration: BakedDecoration(
+                  BoxDecoration(
+                    borderRadius: r,
+                    color: palette.glass,
+                    border: Border.all(color: palette.glassBorder),
+                    gradient: LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [
+                        accent.withValues(alpha: 0.14),
+                        ...palette.glassSheen,
+                      ],
+                    ),
                   ),
+                  // It unfolds on opening: one picture, stretched.
+                  stretch: const Size(96, 192),
                 ),
                 child: Material(
                   type: MaterialType.transparency,

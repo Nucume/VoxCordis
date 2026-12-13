@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 
 /// The LoRAs in the Draw panel as glass buttons across the panel's width.
 /// Picking one tints it with the accent and fades in a strength slider under
@@ -216,48 +217,50 @@ class _LoraButtonState extends State<_LoraButton> {
           duration: const Duration(milliseconds: 200),
           curve: Curves.easeOut,
           transform: Matrix4.translationValues(0, _hover ? -2 : 0, 0),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            // A gradient replaces the colour, so the fill is laid under
-            // each of its stops.
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: [
-                for (final c in [
-                  accent.withValues(alpha: on ? 0.16 : 0),
-                  ...palette.glassSheen,
-                ])
-                  Color.alphaBlend(c, fill),
+          decoration: BakedDecoration(
+            BoxDecoration(
+              borderRadius: BorderRadius.circular(14),
+              // A gradient replaces the colour, so the fill is laid under
+              // each of its stops.
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: [
+                  for (final c in [
+                    accent.withValues(alpha: on ? 0.16 : 0),
+                    ...palette.glassSheen,
+                  ])
+                    Color.alphaBlend(c, fill),
+                ],
+              ),
+              border: Border.all(
+                color: on
+                    ? accent.withValues(alpha: 0.55)
+                    : _hover
+                    ? accent.withValues(alpha: 0.35)
+                    : palette.glassBorder,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: accent.withValues(alpha: on ? 0.22 : 0),
+                  blurRadius: 16,
+                  // Only outside: the glass is see-through.
+                  blurStyle: BlurStyle.outer,
+                ),
+                BoxShadow(
+                  color: Colors.black.withValues(
+                    alpha: !lit
+                        ? 0
+                        : Theme.of(context).brightness == Brightness.dark
+                        ? 0.25
+                        : 0.08,
+                  ),
+                  blurRadius: 12,
+                  offset: const Offset(0, 4),
+                  blurStyle: BlurStyle.outer,
+                ),
               ],
             ),
-            border: Border.all(
-              color: on
-                  ? accent.withValues(alpha: 0.55)
-                  : _hover
-                  ? accent.withValues(alpha: 0.35)
-                  : palette.glassBorder,
-            ),
-            boxShadow: [
-              BoxShadow(
-                color: accent.withValues(alpha: on ? 0.22 : 0),
-                blurRadius: 16,
-                // Only outside: the glass is see-through.
-                blurStyle: BlurStyle.outer,
-              ),
-              BoxShadow(
-                color: Colors.black.withValues(
-                  alpha: !lit
-                      ? 0
-                      : Theme.of(context).brightness == Brightness.dark
-                      ? 0.25
-                      : 0.08,
-                ),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-                blurStyle: BlurStyle.outer,
-              ),
-            ],
           ),
           // The slider's room is kept while it is folded away, so every
           // button is the same height and picking one never moves the rest.

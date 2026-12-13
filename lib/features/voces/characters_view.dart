@@ -9,6 +9,7 @@ import '../../data/voces/voces_models.dart';
 import '../../services/voces/describer.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 import 'voces_editor.dart';
 import 'voces_home.dart';
 import 'voces_picture.dart';
@@ -830,9 +831,7 @@ class _CharacterEditorState extends State<_CharacterEditor> {
                             icon: _tagging
                                 ? const SizedBox.square(
                                     dimension: 18,
-                                    child: CircularProgressIndicator(
-                                      strokeWidth: 2,
-                                    ),
+                                    child: CalmSpinner(strokeWidth: 2),
                                   )
                                 : const Icon(Icons.auto_awesome_rounded),
                             onPressed: _tagging ? null : _tagLooks,

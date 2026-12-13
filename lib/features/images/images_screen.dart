@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -19,6 +20,7 @@ import '../../services/import/soulkyn_media.dart';
 import '../../services/system/file_actions.dart';
 import '../../theme/app_theme.dart';
 import 'animate_dialog.dart';
+import 'cover_thumbnail.dart';
 import 'draw_panel.dart';
 import 'picture_info_panel.dart';
 import 'soulkyn_download_dialog.dart';
@@ -38,7 +40,11 @@ class ImagesScreen extends StatefulWidget {
 
 class _ImagesScreenState extends State<ImagesScreen> {
   bool _drawOpen = false;
-  Future<List<File>>? _images;
+
+  /// The gallery, newest first; null until first listed.
+  List<File>? _files;
+  String? _listedRoot;
+  int _listing = 0;
 
   /// Why the last clip couldn't be made.
   String? _drawError;
@@ -46,47 +52,36 @@ class _ImagesScreenState extends State<ImagesScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _images ??= _listImages(
-      AppScope.of(context).settings.value.companionFolder,
-    );
+    final root = AppScope.of(context).settings.value.companionFolder;
     // The screen stays built while another tab is open; coming back, look
     // for pictures drawn (or added to the folder) meanwhile.
     final shown = TickerMode.valuesOf(context).enabled;
-    if (shown && !_shown) {
-      _images = _listImages(
-        AppScope.of(context).settings.value.companionFolder,
-      );
-    }
+    if (root != _listedRoot || (shown && !_shown)) _reloadImages();
     _shown = shown;
   }
 
   bool _shown = true;
 
-  void _reloadImages() => setState(
-    () => _images = _listImages(
-      AppScope.of(context).settings.value.companionFolder,
-    ),
-  );
-
-  static Future<List<File>> _listImages(String? root) async {
-    if (root == null) return const [];
-    final dir = CompanionFolder(root).images;
-    if (!await dir.exists()) return const [];
-    final files = await dir
-        .list()
-        .where(
-          (e) =>
-              e is File &&
-              RegExp(
-                r'\.(png|jpe?g|webp|mp4|webm)$',
-                caseSensitive: false,
-              ).hasMatch(e.path),
-        )
-        .cast<File>()
-        .toList();
-    final stamps = {for (final f in files) f: await f.lastModified()};
-    files.sort((a, b) => stamps[b]!.compareTo(stamps[a]!));
-    return files;
+  /// Lists the folder again, away from the window's thread; the grid only
+  /// rebuilds when something changed.
+  void _reloadImages() {
+    final root = AppScope.of(context).settings.value.companionFolder;
+    final ticket = ++_listing;
+    _listedRoot = root;
+    unawaited(
+      listGallery(root).then((files) {
+        if (!mounted || ticket != _listing) return;
+        final old = _files;
+        if (old != null &&
+            old.length == files.length &&
+            Iterable<int>.generate(
+              files.length,
+            ).every((i) => old[i].path == files[i].path)) {
+          return;
+        }
+        setState(() => _files = files);
+      }),
+    );
   }
 
   /// Asks what should happen, then queues a clip made from [picture].
@@ -255,10 +250,10 @@ class _ImagesScreenState extends State<ImagesScreen> {
                 ],
               ),
             ),
-            FutureBuilder<List<File>>(
-              future: _images,
-              builder: (context, snap) {
-                final files = snap.data ?? const [];
+            Builder(
+              builder: (context) {
+                final files = _files;
+                if (files == null) return const SliverToBoxAdapter();
                 if (files.isEmpty) {
                   return SliverToBoxAdapter(
                     child: Padding(
@@ -272,18 +267,27 @@ class _ImagesScreenState extends State<ImagesScreen> {
                     ),
                   );
                 }
+                // Thumbnails are decoded at the size they are shown, not at
+                // twice it: a quarter of the work and memory at 100%.
+                final thumbSide = thumbnailSide(
+                  MediaQuery.devicePixelRatioOf(context),
+                );
                 return SliverPadding(
                   padding: const EdgeInsets.fromLTRB(24, 0, 24, 24),
                   sliver: SliverGrid.builder(
                     gridDelegate:
                         const SliverGridDelegateWithMaxCrossAxisExtent(
-                          maxCrossAxisExtent: 220,
+                          maxCrossAxisExtent: _tileExtent,
                           mainAxisSpacing: 10,
                           crossAxisSpacing: 10,
                         ),
                     itemCount: files.length,
                     itemBuilder: (context, i) => _isVideo(files[i])
-                        ? _VideoTile(file: files[i], onDeleted: _reloadImages)
+                        ? _VideoTile(
+                            file: files[i],
+                            side: thumbSide,
+                            onDeleted: _reloadImages,
+                          )
                         : InkWell(
                             borderRadius: BorderRadius.circular(14),
                             onTap: () => showPicture(
@@ -296,10 +300,9 @@ class _ImagesScreenState extends State<ImagesScreen> {
                               tag: files[i].path,
                               child: ClipRRect(
                                 borderRadius: BorderRadius.circular(14),
-                                child: Image.file(
-                                  files[i],
+                                child: Image(
+                                  image: CoverThumbnail(files[i], thumbSide),
                                   fit: BoxFit.cover,
-                                  cacheWidth: 440,
                                 ),
                               ),
                             ),
@@ -315,6 +318,48 @@ class _ImagesScreenState extends State<ImagesScreen> {
   }
 }
 
+/// The widest a gallery tile gets, in logical pixels.
+const _tileExtent = 220.0;
+
+/// Pixels a thumbnail's shorter side is decoded at for [pixelRatio] (the
+/// display's scale): a tile's widest, so it stays sharp, rounded up to 64
+/// so a fractional scale doesn't make a new size of every picture.
+@visibleForTesting
+int thumbnailSide(double pixelRatio) =>
+    ((_tileExtent * pixelRatio / 64).ceil() * 64).clamp(64, 1024);
+
+final _galleryFile = RegExp(
+  r'\.(png|jpe?g|webp|mp4|webm)$',
+  caseSensitive: false,
+);
+
+/// The pictures and clips in [root]'s images folder, newest first. The
+/// folder is read and each file's time looked up on another isolate, so a
+/// gallery of thousands doesn't keep the window waiting.
+@visibleForTesting
+Future<List<File>> listGallery(String? root) async {
+  if (root == null) return const [];
+  final dir = CompanionFolder(root).images.path;
+  final paths = await Isolate.run(() => _newestFirst(dir));
+  return [for (final path in paths) File(path)];
+}
+
+List<String> _newestFirst(String dir) {
+  final folder = Directory(dir);
+  if (!folder.existsSync()) return const [];
+  final found = <(String, int)>[];
+  for (final e in folder.listSync()) {
+    if (e is! File || !_galleryFile.hasMatch(e.path)) continue;
+    try {
+      found.add((e.path, e.statSync().modified.microsecondsSinceEpoch));
+    } on FileSystemException {
+      // Gone between listing and looking.
+    }
+  }
+  found.sort((a, b) => b.$2.compareTo(a.$2));
+  return [for (final f in found) f.$1];
+}
+
 bool _isVideo(File f) => SoulkynMediaDownload.videoExtensions.contains(
   p.extension(f.path).replaceFirst('.', '').toLowerCase(),
 );
@@ -323,8 +368,11 @@ bool _isVideo(File f) => SoulkynMediaDownload.videoExtensions.contains(
 /// sign. It plays in the app, or in the computer's own video player when
 /// libmpv is missing.
 class _VideoTile extends StatelessWidget {
-  const _VideoTile({required this.file, this.onDeleted});
+  const _VideoTile({required this.file, required this.side, this.onDeleted});
   final File file;
+
+  /// Pixels the poster's shorter side is decoded at.
+  final int side;
   final VoidCallback? onDeleted;
 
   @override
@@ -347,7 +395,7 @@ class _VideoTile extends StatelessWidget {
             fit: StackFit.expand,
             children: [
               if (poster != null)
-                Image.file(poster, fit: BoxFit.cover, cacheWidth: 440)
+                Image(image: CoverThumbnail(poster, side), fit: BoxFit.cover)
               else
                 const ColoredBox(color: Colors.black54),
               const Center(

@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/material.dart';
 
 import '../../theme/app_theme.dart';
+import '../../theme/baked_paint.dart';
 
 /// Small pieces the Voces Mundi screens share.
 
@@ -85,31 +86,41 @@ class ArtLook {
   final Alignment begin;
   final List<({Alignment at, Color color, double radius})> glows;
 
-  Widget build() {
-    Widget art = DecoratedBox(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
+  /// Drawn once into a picture: see [PictureCache].
+  Widget build() => BakedPaint(
+    look: (
+      colors.map((c) => c.toARGB32()).join(','),
+      begin,
+      [
+        for (final g in glows) '${g.at}${g.color.toARGB32()}${g.radius}',
+      ].join(';'),
+    ),
+    paint: _paint,
+  );
+
+  void _paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    canvas.drawRect(
+      rect,
+      Paint()
+        ..shader = LinearGradient(
           begin: begin,
           end: -begin,
           colors: colors,
           stops: const [0, 0.5, 1],
-        ),
-      ),
+        ).createShader(rect),
     );
     for (final g in glows) {
-      art = DecoratedBox(
-        position: DecorationPosition.foreground,
-        decoration: BoxDecoration(
-          gradient: RadialGradient(
+      canvas.drawRect(
+        rect,
+        Paint()
+          ..shader = RadialGradient(
             center: g.at,
             radius: g.radius,
             colors: [g.color, g.color.withValues(alpha: 0)],
-          ),
-        ),
-        child: art,
+          ).createShader(rect),
       );
     }
-    return art;
   }
 }
 

@@ -12,6 +12,7 @@ import 'package:path/path.dart' as p;
 import 'package:url_launcher/url_launcher.dart';
 
 import '../../app_scope.dart';
+import '../../widgets/calm_progress.dart';
 import '../images/images_screen.dart' show showPicture;
 import '../../data/desk/pictures.dart';
 import '../../data/desk/shared_files.dart';
@@ -827,7 +828,7 @@ class _DrawingLine extends StatelessWidget {
               SizedBox(
                 width: 14,
                 height: 14,
-                child: CircularProgressIndicator(
+                child: CalmSpinner(
                   strokeWidth: 2,
                   value: progress == null || progress == 0 ? null : progress,
                 ),
@@ -1662,22 +1663,11 @@ class _Typing extends StatefulWidget {
   State<_Typing> createState() => _TypingState();
 }
 
-class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
-  late final _c = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 1100),
-  )..repeat();
-
+class _TypingState extends State<_Typing> with CalmTicks {
   @override
-  void dispose() {
-    _c.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => AnimatedBuilder(
-    animation: _c,
-    builder: (context, _) => Row(
+  Widget build(BuildContext context) {
+    final t = seconds / 1.1 % 1;
+    return Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         for (var i = 0; i < 3; i++)
@@ -1691,13 +1681,13 @@ class _TypingState extends State<_Typing> with SingleTickerProviderStateMixin {
             decoration: BoxDecoration(
               shape: BoxShape.circle,
               color: context.palette.text.withValues(
-                alpha: 0.3 + 0.6 * _pulse((_c.value - i * 0.18) % 1),
+                alpha: 0.3 + 0.6 * _pulse((t - i * 0.18) % 1),
               ),
             ),
           ),
       ],
-    ),
-  );
+    );
+  }
 
   static double _pulse(double t) => t < 0.5 ? t * 2 : (1 - t) * 2;
 }
@@ -2061,10 +2051,7 @@ class _LessonCardState extends State<_LessonCard> {
                     children: [
                       SizedBox.square(
                         dimension: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: accent,
-                        ),
+                        child: CalmSpinner(strokeWidth: 2, color: accent),
                       ),
                       const SizedBox(width: 10),
                       Flexible(

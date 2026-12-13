@@ -14,6 +14,13 @@ enum LogKind {
 
   /// Phones and other devices coming and going.
   connections('Connections'),
+
+  /// Every request to GitHub (update checks, runtime downloads) and what
+  /// asked for it (github.dart).
+  github('GitHub'),
+
+  /// The window stuttering, and what was going on (frame_watch.dart).
+  speed('Speed'),
   errors('Errors');
 
   const LogKind(this.label);

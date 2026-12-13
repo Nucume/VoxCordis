@@ -560,14 +560,27 @@ class VocesLibrary {
   static Future<void> _copyDir(String from, String to) async {
     final src = Directory(from);
     if (!await src.exists()) return;
+    // Saves still being written there finish first, so the copy has them
+    // and no half-renamed temporary file is listed: a branch taken while a
+    // turn was saving tried to copy a story.json.tmp that was renamed away
+    // in between.
+    await Future.wait([
+      for (final MapEntry(key: path, value: write) in _writing.entries)
+        if (p.isWithin(from, path)) write.catchError((Object _) {}),
+    ]);
     await Directory(to).create(recursive: true);
     await for (final e in src.list(recursive: true)) {
       final rel = p.relative(e.path, from: from);
       if (e is Directory) {
         await Directory(p.join(to, rel)).create(recursive: true);
-      } else if (e is File) {
+      } else if (e is File && !e.path.endsWith('.tmp')) {
         await File(p.join(to, rel)).parent.create(recursive: true);
-        await e.copy(p.join(to, rel));
+        try {
+          await e.copy(p.join(to, rel));
+        } on PathNotFoundException {
+          // Gone since the listing (a save that began meanwhile); its
+          // finished file is copied under its own name.
+        }
       }
     }
   }

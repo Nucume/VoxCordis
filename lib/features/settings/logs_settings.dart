@@ -8,6 +8,7 @@ import 'package:intl/intl.dart';
 import '../../app_scope.dart';
 import '../../services/logs/app_log.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// Settings → Logs: what the browser, the web tools, the brain's thoughts
 /// and tool calls, the replies and drawing did, newest first. Filter, copy,
@@ -241,7 +242,7 @@ class _LogsSettingsState extends State<LogsSettings> {
             ),
             const SizedBox(height: 14),
             if (entries == null)
-              const Center(child: CircularProgressIndicator())
+              const Center(child: CalmSpinner())
             else if (entries.isEmpty)
               Padding(
                 padding: const EdgeInsets.symmetric(vertical: 24),

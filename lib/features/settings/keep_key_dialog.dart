@@ -3,6 +3,7 @@ import 'package:flutter/services.dart';
 
 import '../../app_scope.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 import 'encryption_settings.dart';
 
 /// Asks the human to keep a copy of the key their chats and memories are
@@ -148,7 +149,7 @@ class _KeepKeyDialogState extends State<KeepKeyDialog> {
                   if (_busy)
                     const SizedBox.square(
                       dimension: 18,
-                      child: CircularProgressIndicator(strokeWidth: 2),
+                      child: CalmSpinner(strokeWidth: 2),
                     ),
                 ],
               ),

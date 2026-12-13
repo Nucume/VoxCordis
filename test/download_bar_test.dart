@@ -34,4 +34,34 @@ void main() {
     await tester.pumpWidget(host(0.5, showText: false));
     expect(find.text('50%'), findsNothing);
   });
+
+  Future<int> framesInOneSecond(WidgetTester tester) async {
+    // Whatever the first build left to do.
+    await tester.pump();
+    var frames = 0;
+    for (var i = 0; i < 60; i++) {
+      await tester.binding.delayed(const Duration(microseconds: 16667));
+      if (tester.binding.hasScheduledFrame) {
+        frames++;
+        await tester.pump();
+      }
+    }
+    return frames;
+  }
+
+  testWidgets('the light moves about 15 times a second, not on every '
+      'refresh', (tester) async {
+    await tester.pumpWidget(host(0.5));
+    expect(await framesInOneSecond(tester), inInclusiveRange(13, 16));
+  });
+
+  testWidgets('holds still with animations turned off', (tester) async {
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(disableAnimations: true),
+        child: host(null),
+      ),
+    );
+    expect(await framesInOneSecond(tester), 0);
+  });
 }

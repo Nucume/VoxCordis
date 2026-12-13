@@ -10,6 +10,7 @@ import '../../services/phone/phone_devices.dart';
 import '../../services/phone/phone_firewall.dart';
 import '../../services/phone/phone_server.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 import '../settings/settings_text.dart';
 
 /// Settings → Connections → Phone access: use VoxCordis from a phone's
@@ -332,7 +333,7 @@ class _PhoneSettingsState extends State<PhoneSettings> {
           borderRadius: BorderRadius.circular(14),
         ),
         child: addresses == null
-            ? const Center(child: CircularProgressIndicator())
+            ? const Center(child: CalmSpinner())
             : addresses.isEmpty
             ? Text(
                 'This computer doesn\'t seem to be on a home network. '
@@ -592,7 +593,7 @@ class _PhoneSettingsState extends State<PhoneSettings> {
                 const SizedBox(
                   width: 18,
                   height: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 ),
               ],
             ],

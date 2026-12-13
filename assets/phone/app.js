@@ -155,6 +155,66 @@
     }
   }
 
+  // --------------------------------------------- the back button
+  //
+  // Android's back button and Safari's swipe back close what is open on
+  // top (a sheet, a picture, Draw, a story, an earlier day) instead of
+  // leaving VoxCordis. While anything is open, one extra history entry
+  // stands in front of the page for "back" to use up.
+
+  const layers = []; // { close, sticky }, the top one last
+  let guarded = false;
+  let expectPop = 0;
+
+  function guard() {
+    if (guarded || !layers.length) return;
+    try {
+      history.pushState({ vox: 1 }, '');
+      guarded = true;
+    } catch (e) {
+      // No history here: buttons still close everything.
+    }
+  }
+
+  /** Something opened over the page; [close] takes it away again. A
+   *  [sticky] one (a question from the PC) stays on "back". */
+  function openLayer(close, sticky) {
+    const layer = { close, sticky: !!sticky };
+    layers.push(layer);
+    guard();
+    return layer;
+  }
+
+  /** Closes [layer] from a button, the backdrop or the PC. */
+  function closeLayer(layer) {
+    const i = layer ? layers.indexOf(layer) : -1;
+    if (i < 0) return;
+    layers.splice(i, 1);
+    layer.close();
+    // The stand-in entry goes once nothing is open, unless something
+    // opens right away (a story after its sheet) and can use it.
+    setTimeout(() => {
+      if (layers.length || !guarded) return;
+      guarded = false;
+      expectPop++;
+      history.back();
+    }, 0);
+  }
+
+  window.addEventListener('popstate', () => {
+    guarded = false;
+    if (expectPop) {
+      expectPop--;
+      return guard();
+    }
+    const top = layers[layers.length - 1];
+    if (top && !top.sticky) {
+      layers.pop();
+      top.close();
+    }
+    guard();
+  });
+
   function phoneName() {
     const ua = navigator.userAgent;
     if (/iPhone/.test(ua)) return 'iPhone';
@@ -350,7 +410,7 @@
         render();
         return;
       }
-      if (was || S.phase === 'ready') render();
+      if (was || S.phase === 'ready') renderSoon();
       retryLater();
     };
     ws.onerror = () => {};
@@ -387,7 +447,9 @@
       }, timeout || 60000);
       link.calls.set(id, { yes, no, timer });
       try {
-        send(Object.assign({ id, op }, args || {}));
+        // The call's number goes as "q": many requests carry an "id" of
+        // their own (a companion, a turn, a character).
+        send(Object.assign({}, args || {}, { q: id, op }));
       } catch (e) {
         clearTimeout(timer);
         link.calls.delete(id);
@@ -399,7 +461,7 @@
   async function hello_() {
     try {
       // Pairing waits for someone at the PC to say yes.
-      const r = await call('hello', { name: phoneName() }, 200000);
+      const r = await call('hello', { name: phoneName(), view: screenInfo() }, 200000);
       if (r.paired) {
         store('vox.device', { id: r.paired.id, key: r.paired.key, name: r.paired.name });
         sessionPair = null;
@@ -412,16 +474,11 @@
       setState(r);
       S.chat.msgs.clear();
       chatEvent(r.chat || {});
-      if (S.story) {
-        // Back after a lost connection: pick the story up again.
-        const id = S.story.id;
-        call('voces.open', { story: id })
-          .then((x) => storyEvent(x.story, true))
-          .catch(() => (S.story = null));
-      }
+      // Back after a lost connection: pick the story up again.
+      if (S.story) V.reopen();
       if (S.tab === 'images') loadPics();
-      if (S.tab === 'voces' && !S.story) loadVoces();
-      render();
+      if (S.tab === 'voces' && !S.story) V.loadVoces();
+      renderSoon();
     } catch (e) {
       if (S.phase === 'waiting') return; // onclose says what happened
       toast(e.message);
@@ -437,8 +494,8 @@
         setState(m);
         S.drawOpts = null;
         if (S.tab === 'images') loadPics();
-        if (S.tab === 'voces' && !S.story) loadVoces();
-        render();
+        if (S.tab === 'voces' && !S.story) V.loadVoces();
+        renderSoon();
         break;
       case 'drawing':
         S.drawing = m.busy ? m : null;
@@ -452,7 +509,7 @@
         }
         break;
       case 'story':
-        if (S.story && m.id === S.story.id) storyEvent(m, false);
+        if (S.story && m.id === S.story.id) V.storyEvent(m, false);
         break;
       case 'notice':
         toast(m.text);
@@ -462,7 +519,7 @@
         break;
       case 'asked': {
         const a = S.asks.get(m.ask);
-        if (a) a.remove();
+        if (a) a.close();
         S.asks.delete(m.ask);
         break;
       }
@@ -595,7 +652,7 @@
   }
 
   function openViewer(ref, video) {
-    const close = () => v.remove();
+    const close = () => closeLayer(layer);
     const v = h(
       'div.viewer',
       { role: 'dialog', 'aria-label': 'Picture', onclick: (e) => e.target === v && close() },
@@ -603,6 +660,7 @@
       h('button.icon-btn.close', { type: 'button', 'aria-label': 'Close', onclick: close }, icon('close')),
     );
     document.body.append(v);
+    const layer = openLayer(() => v.remove());
     picture(ref, true).then(
       (p) => {
         const sp = $('.spinner', v);
@@ -622,7 +680,38 @@
 
   // ------------------------------------------------------- rendering
 
+  /** render() for what the PC changes on its own (its look, a lost
+   *  connection, a story picked up again): while someone is typing it
+   *  waits until they stop, because building the page anew swaps the
+   *  text box out from under the keyboard mid-word, and iOS (with its
+   *  autocorrect still busy on the old box) can stall for seconds. */
+  function renderSoon() {
+    if (typingIn(document.activeElement)) {
+      S.renderLater = true;
+      showOffline();
+      return;
+    }
+    render();
+  }
+
+  /** The "Reconnecting" line on its own, without building the page. */
+  function showOffline() {
+    const app = $('#app');
+    const line = $('.offline', app);
+    if (S.online || S.phase !== 'ready') {
+      if (line) line.remove();
+    } else if (!line) {
+      app.prepend(h('div.offline', { text: 'Reconnecting to your PC…' }));
+    }
+  }
+
   function render() {
+    S.renderLater = false;
+    busyWith.builds++;
+    // The text boxes are built anew from the saved drafts: save what is
+    // still waiting first (tapping a button on an iPhone keeps the box
+    // focused, so its blur may not have saved it).
+    saveDrafts();
     const app = $('#app');
     const keep = document.activeElement && document.activeElement.id ? document.activeElement.id : null;
     app.textContent = '';
@@ -634,10 +723,10 @@
     if (!S.online) app.append(h('div.offline', { text: 'Reconnecting to your PC…' }));
     let screen;
     if (S.tab === 'images') screen = S.view === 'draw' ? renderDraw() : renderImages();
-    else if (S.tab === 'voces') screen = S.story ? renderStory() : renderVoces();
+    else if (S.tab === 'voces') screen = S.story ? V.renderStory() : V.renderVoces();
     else screen = renderChat();
     app.append(screen);
-    const tabs = !(S.tab === 'voces' && S.story) && S.view !== 'draw';
+    const tabs = !(S.tab === 'voces' && V.full()) && S.view !== 'draw';
     if (tabs) app.append(renderTabs());
     app.classList.toggle('notabs', !tabs);
     app.classList.toggle('hastabs', tabs);
@@ -711,7 +800,7 @@
             S.view = null;
             store('vox.tab', id);
             if (id === 'images') loadPics();
-            if (id === 'voces' && !S.story) loadVoces();
+            if (id === 'voces' && !S.story) V.loadVoces();
             render();
             if (id === 'chat') scrollChat(true);
           },
@@ -761,13 +850,15 @@
   }
 
   function chatEvent(m) {
+    busyWith.chat++;
     const c = S.chat;
     if (m.order) c.order = m.order;
     for (const msg of m.msgs || []) c.msgs.set(msg.id, msg);
     for (const k of ['busy', 'phase', 'note', 'error', 'canRetry', 'stopping', 'forPhone']) {
       if (k in m) c[k] = m[k];
     }
-    for (const id of [...c.msgs.keys()]) if (!c.order.includes(id)) c.msgs.delete(id);
+    const keep = new Set(c.order);
+    for (const id of [...c.msgs.keys()]) if (!keep.has(id)) c.msgs.delete(id);
     if (S.phase === 'ready' && S.tab === 'chat' && !S.day) updateChat();
   }
 
@@ -818,64 +909,142 @@
     return screen;
   }
 
+  let dayLayer = null;
   function backToToday() {
+    if (dayLayer) return closeLayer(dayLayer);
+    leaveDay();
+  }
+  function leaveDay() {
+    dayLayer = null;
+    if (!S.day) return;
     S.day = null;
     render();
     scrollChat(true);
   }
 
   const msgEls = new Map(); // id -> { el, sig }
+  const dayEls = new Map(); // "2026-11-18" -> divider
+
+  function dayKey(ms) {
+    const d = new Date(ms);
+    return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
+  }
+  // Names of days, kept until midnight: working them out (toLocaleDateString)
+  // for every day in the chat each time a reply grew by a word was slow.
+  const dayNames = new Map();
+  let dayNamesFor = '';
+  function dayLabel(ms) {
+    const today = new Date().toDateString();
+    if (today !== dayNamesFor) {
+      dayNames.clear();
+      dayNamesFor = today;
+    }
+    const k = dayKey(ms);
+    let name = dayNames.get(k);
+    if (name === undefined) dayNames.set(k, (name = dayName(ms)));
+    return name;
+  }
+  function dayName(ms) {
+    const d = new Date(ms);
+    const now = new Date();
+    const days = Math.round((new Date(now.toDateString()) - new Date(d.toDateString())) / 864e5);
+    if (days === 0) return 'Today';
+    if (days === 1) return 'Yesterday';
+    return d.toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long', year: now.getFullYear() === d.getFullYear() ? undefined : 'numeric' });
+  }
+
+  /** Nothing said yet: who is there, and that the PC's chat shows here. */
+  function chatEmpty() {
+    const comp = S.state.companion;
+    return h(
+      'div.chat-empty#chat-empty',
+      null,
+      avatar(comp, { size: 84 }),
+      h('b', { text: 'Say hello to ' + comp.name }),
+      h('span', { text: 'Your chat with ' + comp.name + ' on your PC shows up here, and goes on from wherever you are.' }),
+    );
+  }
 
   function updateChat(fresh) {
     const list = $('#msgs');
     if (!list) return;
     const scroller = $('#chat-scroll');
-    const nearEnd = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120;
+    // At the end already, stick() keeps it there; only otherwise is it
+    // worth measuring (which makes the phone lay the page out first).
+    const nearEnd = !scroller || (!scroller._stick && scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 120);
     if (fresh) {
       msgEls.clear();
+      dayEls.clear();
       list.textContent = '';
     }
     const c = S.chat;
     const lastId = c.order[c.order.length - 1];
     const wanted = [];
-    if (c.order.length) wanted.push('divider');
+    let day = null;
     for (const id of c.order) {
       const m = c.msgs.get(id);
       if (!m) continue;
+      // A line with the day over the first message of each day.
+      const k = m.ts ? dayKey(m.ts) : day;
+      if (k && k !== day) {
+        day = k;
+        let d = dayEls.get(k);
+        if (!d) dayEls.set(k, (d = h('div.divider')));
+        const label = dayLabel(m.ts);
+        if (d.textContent !== label) d.textContent = label;
+        wanted.push(d);
+      }
       const live = c.busy && id === lastId && m.role === 'assistant';
-      const sig = JSON.stringify([m.text, m.pics, m.think, live]);
+      // The PC sends a message again only when it changed, as a new
+      // object: the same object and the same caret means nothing to redo.
       let entry = msgEls.get(id);
-      if (!entry || entry.sig !== sig) {
-        const el = messageEl(m, live);
+      if (!entry || entry.m !== m || entry.live !== live) {
+        let el;
+        try {
+          el = messageEl(m, live);
+        } catch (e) {
+          // One odd message mustn't hide the whole chat.
+          el = h('div.msg.it', null, h('div.bubble', { text: '(This message can\'t be shown on the phone.)' }));
+        }
         if (entry) entry.el.replaceWith(el);
-        entry = { el, sig };
+        entry = { el, m, live };
         msgEls.set(id, entry);
       }
       wanted.push(entry.el);
     }
     for (const [id, entry] of msgEls) {
-      if (!c.order.includes(id)) {
+      if (!c.msgs.has(id)) {
         entry.el.remove();
         msgEls.delete(id);
       }
     }
+    if (!wanted.length && !c.busy) wanted.push($('#chat-empty', list) || chatEmpty());
+    list.classList.toggle('none', !wanted.some((w) => w.id !== 'chat-empty'));
     // Put them in order, moving only what is out of place.
-    let divider = $('.divider', list);
-    if (!divider) divider = h('div.divider', { text: 'Today' });
     let i = 0;
-    for (const w of wanted) {
-      const el = w === 'divider' ? divider : w;
+    for (const el of wanted) {
       if (list.children[i] !== el) list.insertBefore(el, list.children[i] || null);
       i++;
     }
     while (list.children.length > i) list.lastChild.remove();
     const status = $('#chat-status');
-    if (status) status.textContent = chatStatus();
+    const st = chatStatus();
+    if (status && status.textContent !== st) status.textContent = st;
+    // The Stop / Try again line above the box is built again only when it
+    // changes: replacing it resized the box under the fingers each word.
     const comp = $('#composer-state');
-    if (comp) comp.replaceWith(composerState());
+    const was = comp && comp._key;
+    if (comp && was !== composerKey()) comp.replaceWith(composerState());
     const sendBtn = $('#send');
     if (sendBtn) sendBtn.disabled = c.busy || S.sending;
+    // A reply growing at the end is followed by stick(), once the page is
+    // laid out anyway: no smooth scroll started anew for every word.
     if (nearEnd) scrollChat(false);
+  }
+
+  function composerKey() {
+    const c = S.chat;
+    return JSON.stringify([!!c.busy, !!c.stopping, c.error || '', !!c.canRetry]);
   }
 
   /** Keeps [scroller] at its end while it is there, as pictures load
@@ -922,10 +1091,16 @@
 
   // The message box floats over the chat; the chat keeps room for it at
   // its end, as tall as the box is now (it grows with the text and photos).
+  // The height goes on the chat list itself, and only when it changed: a
+  // value set on #app restyles every message on the page.
   function dock(box, scroller) {
     if ('ResizeObserver' in window) {
+      let last = -1;
       new ResizeObserver(() => {
-        $('#app').style.setProperty('--dock-h', box.offsetHeight + 'px');
+        const hgt = box.offsetHeight;
+        if (hgt === last) return;
+        last = hgt;
+        scroller.style.setProperty('--dock-h', hgt + 'px');
         if (scroller._stick) scroller.scrollTop = scroller.scrollHeight;
       }).observe(box);
     }
@@ -941,56 +1116,147 @@
   function showTabs() {
     const app = $('#app');
     const tabs = $('.tabs', app);
-    if (tabs && tabs.offsetHeight) app.style.setProperty('--tabs-h', tabs.offsetHeight + 'px');
+    // Measured while the tabs show (sliding them away doesn't change it).
+    const hgt = tabs && !app.classList.contains('tucked') ? tabs.offsetHeight : 0;
+    if (hgt && hgt !== S.tabsH) {
+      S.tabsH = hgt;
+      app.style.setProperty('--tabs-h', hgt + 'px');
+    }
     app.classList.toggle('tucked', !!tabs && (S.tucked || S.typing));
   }
 
   // Typing: the tabs make room, and on an iPhone (whose keyboard covers
   // the page instead of making it smaller) the page fits above the keyboard.
-  const typingIn = (el) => el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|)$/.test(el.type)));
+  function typingIn(el) {
+    return !!el && (el.tagName === 'TEXTAREA' || (el.tagName === 'INPUT' && /^(text|search|number|)$/.test(el.type)));
+  }
+  const coarse = window.matchMedia('(pointer: coarse)');
   document.addEventListener('focusin', (e) => {
-    if (!typingIn(e.target) || !window.matchMedia('(pointer: coarse)').matches) return;
+    if (!typingIn(e.target) || !coarse.matches) return;
     S.typing = true;
+    document.documentElement.classList.add('typing');
     showTabs();
+    watchStalls();
   });
+
+  // ------------------------------------------------- stall report
+  //
+  // Should the page still freeze while someone types, the PC's Logs get a
+  // line about it (Connections): how long, and what the page was busy
+  // with just then. Only counts, never what was typed.
+  const busyWith = { keys: 0, kbd: 0, chat: 0, story: 0, builds: 0, compose: 0 };
+  document.addEventListener('input', () => busyWith.keys++, true);
+  document.addEventListener('compositionend', () => busyWith.compose++, true);
+  let watching = false;
+  let lastStall = -Infinity;
+  function watchStalls() {
+    if (watching) return;
+    watching = true;
+    let last = performance.now();
+    let mark = { at: last, counts: Object.assign({}, busyWith) };
+    const frame = (now) => {
+      if (!S.typing || document.visibilityState !== 'visible') {
+        watching = false;
+        return;
+      }
+      const gap = now - last;
+      last = now;
+      if (gap > 700 && now - lastStall > 60000) {
+        lastStall = now;
+        const counts = {};
+        for (const k in busyWith) counts[k] = busyWith[k] - mark.counts[k];
+        const where = S.tab === 'voces' && S.story ? 'story' : S.tab;
+        const size = where === 'story' ? (S.story.order || []).length : S.chat.order.length;
+        call('stall', Object.assign({ ms: Math.round(gap), over: Math.round(now - mark.at), where, size }, counts)).catch(() => {});
+      }
+      // Counts over the last second or two, not since the box was opened.
+      if (now - mark.at > 1000) mark = { at: now, counts: Object.assign({}, busyWith) };
+      requestAnimationFrame(frame);
+    };
+    requestAnimationFrame(frame);
+  }
   document.addEventListener('focusout', () => {
     setTimeout(() => {
       if (typingIn(document.activeElement)) return;
-      S.typing = false;
-      showTabs();
+      if (S.typing) {
+        S.typing = false;
+        document.documentElement.classList.remove('typing');
+        showTabs();
+      }
+      if (S.renderLater) render();
     }, 60);
   });
-  // A home-screen app on an iPhone gets a layout viewport shorter than
-  // the screen by about the status bar, yet draws to the bottom edge: the
-  // page reaches down by what is missing.
+  // A home-screen app on an iPhone (iOS 26, WebKit bug 301108) lays the
+  // page out short by the status bar and draws nothing below that. The
+  // page asks for the whole screen in app.css (html.standalone); should
+  // iOS still keep it short, the home bar is outside the page, and the
+  // tabs needn't keep clear of it (html.shortvp).
   const standalone = navigator.standalone === true || window.matchMedia('(display-mode: standalone)').matches;
-  function reach() {
-    if (!standalone) return;
+  document.documentElement.classList.toggle('standalone', standalone);
+  function measure() {
+    if (!standalone || S.typing) return;
     const tall = window.innerHeight > window.innerWidth;
     const full = tall ? Math.max(screen.width, screen.height) : Math.min(screen.width, screen.height);
     const short = full - window.innerHeight;
-    document.documentElement.style.setProperty('--short', short > 0 && short < 120 ? short + 'px' : '0px');
+    document.documentElement.classList.toggle('shortvp', short > 20 && short < 120);
   }
-  reach();
-  window.addEventListener('resize', reach);
-  window.addEventListener('orientationchange', () => setTimeout(reach, 300));
+  measure();
+  window.addEventListener('resize', measure);
+  window.addEventListener('load', measure);
+  window.addEventListener('orientationchange', () => setTimeout(measure, 300));
+  setTimeout(measure, 600);
 
+  /** The screen as this phone lays the page out, for the PC's log: what
+   *  to look at when the page doesn't fit a phone. */
+  function screenInfo() {
+    const probe = h('div', { style: { position: 'fixed', top: '0', paddingTop: 'env(safe-area-inset-top)', paddingBottom: 'env(safe-area-inset-bottom)', visibility: 'hidden' } });
+    document.body.append(probe);
+    const cs = getComputedStyle(probe);
+    const info = {
+      screen: Math.round(screen.width) + 'x' + Math.round(screen.height),
+      page: window.innerWidth + 'x' + window.innerHeight,
+      safe: parseFloat(cs.paddingTop) + '/' + parseFloat(cs.paddingBottom),
+      app: standalone,
+      short: document.documentElement.classList.contains('shortvp'),
+    };
+    probe.remove();
+    return info;
+  }
+
+  // iOS sends these many times a second while the keyboard moves, the
+  // autocorrect bar comes and goes, or it scrolls to keep the caret in
+  // sight. Each one is handled once per frame, and the page is moved only
+  // when the numbers really changed: setting them anew every time restyled
+  // the whole page and could make iOS scroll again, round and round.
   if (window.visualViewport) {
     const vv = window.visualViewport;
+    const root = document.documentElement;
+    let was = { kbd: false, hgt: -1, top: -1 };
+    let queued = false;
     const fit = () => {
-      const root = document.documentElement;
+      queued = false;
       const kbd = window.innerHeight - vv.height > 120 && S.typing;
-      root.classList.toggle('kbd', kbd);
-      if (kbd) {
-        root.style.setProperty('--vv-h', vv.height + 'px');
-        root.style.setProperty('--vv-top', vv.offsetTop + 'px');
+      const hgt = Math.round(vv.height);
+      const top = Math.max(0, Math.round(vv.offsetTop));
+      if (kbd !== was.kbd) root.classList.toggle('kbd', kbd);
+      if (kbd && hgt !== was.hgt) root.style.setProperty('--vv-h', hgt + 'px');
+      if (kbd && top !== was.top) root.style.setProperty('--vv-top', top + 'px');
+      const grew = kbd && (kbd !== was.kbd || hgt !== was.hgt);
+      was = kbd ? { kbd, hgt, top } : { kbd, hgt: -1, top: -1 };
+      if (grew) {
         const s = $('#chat-scroll') || $('#story-scroll');
         if (s && s._stick) s.scrollTop = s.scrollHeight;
       }
     };
-    vv.addEventListener('resize', fit);
-    vv.addEventListener('scroll', fit);
-    document.addEventListener('focusout', () => setTimeout(fit, 80));
+    const soon = () => {
+      busyWith.kbd++;
+      if (queued) return;
+      queued = true;
+      requestAnimationFrame(fit);
+    };
+    vv.addEventListener('resize', soon);
+    vv.addEventListener('scroll', soon);
+    document.addEventListener('focusout', () => setTimeout(soon, 80));
   }
 
   function scrollChat(jump) {
@@ -1022,6 +1288,7 @@
   function composerState() {
     const c = S.chat;
     const box = h('div#composer-state');
+    box._key = composerKey();
     if (c.busy) {
       box.append(
         h(
@@ -1052,10 +1319,12 @@
       placeholder: 'Message ' + name + '…',
       'aria-label': 'Message',
       enterkeyhint: 'send',
-      oninput: () => grow(input),
+      oninput: () => {
+        growSoon(input);
+        keepDraft('vox.draft', input);
+      },
     });
     input.value = store('vox.draft') || '';
-    input.addEventListener('input', () => store('vox.draft', input.value));
     const fileIn = h('input', { type: 'file', accept: 'image/*', multiple: true, class: 'sr', onchange: () => addPhotos(fileIn) });
     const staged = h('div.staged#staged');
     drawStaged(staged);
@@ -1078,9 +1347,61 @@
   }
 
   function grow(t) {
+    t._len = t.value.length;
     t.style.height = 'auto';
     t.style.height = Math.min(t.scrollHeight, 140) + 'px';
   }
+
+  /** grow() at most once a frame while typing, however many input events
+   *  iOS fires (autocorrect swaps whole words in several steps). While the
+   *  text only gets longer the box can only get taller, so it is measured
+   *  as it is, without first shrinking it: one layout instead of two. */
+  function growSoon(t) {
+    if (t._growing) return;
+    t._growing = true;
+    requestAnimationFrame(() => {
+      t._growing = false;
+      if (!t.isConnected) return;
+      const longer = t._len !== undefined && t.value.length >= t._len;
+      if (!longer) return grow(t);
+      t._len = t.value.length;
+      const want = Math.min(t.scrollHeight, 140) + 'px';
+      if (t.style.height !== want) t.style.height = want;
+    });
+  }
+
+  /** Saves what is being typed a moment after the typing stops, and right
+   *  away when the box is left or the app goes to the background, instead
+   *  of writing storage on every letter. */
+  const drafts = new Map(); // key -> { el, timer }
+  function keepDraft(key, el) {
+    const d = drafts.get(key) || {};
+    clearTimeout(d.timer);
+    d.el = el;
+    d.timer = setTimeout(() => saveDraft(key), 400);
+    drafts.set(key, d);
+    if (!el._draftKey) {
+      el._draftKey = key;
+      el.addEventListener('blur', () => saveDraft(key));
+    }
+  }
+  function saveDraft(key) {
+    const d = drafts.get(key);
+    if (!d) return;
+    clearTimeout(d.timer);
+    drafts.delete(key);
+    store(key, d.el.value);
+  }
+  /** A draft that was just sent or cleared: forget it, saved or pending. */
+  function dropDraft(key) {
+    const d = drafts.get(key);
+    if (d) clearTimeout(d.timer);
+    drafts.delete(key);
+    store(key, null);
+  }
+  const saveDrafts = () => [...drafts.keys()].forEach(saveDraft);
+  window.addEventListener('pagehide', saveDrafts);
+  document.addEventListener('visibilitychange', () => document.visibilityState === 'hidden' && saveDrafts());
 
   function drawStaged(box) {
     box = box || $('#staged');
@@ -1145,7 +1466,7 @@
     try {
       await call('chat.send', { text, photos: S.staged.map((p) => ({ name: p.name, data: p.data })) }, 120000);
       input.value = '';
-      store('vox.draft', null);
+      dropDraft('vox.draft');
       grow(input);
       for (const p of S.staged) URL.revokeObjectURL(p.url);
       S.staged = [];
@@ -1161,10 +1482,11 @@
   }
 
   function sheet(title, build, opts) {
-    const close = () => veil.remove();
+    const close = () => closeLayer(layer);
     const body = h('div.sheet', { role: 'dialog', 'aria-modal': 'true', 'aria-label': title }, h('div.grab'));
     if (title) body.append(h('h2', { text: title }));
     const veil = h('div.veil', { onclick: (e) => e.target === veil && !(opts && opts.sticky) && close() }, body);
+    const layer = openLayer(() => veil.remove(), opts && opts.sticky);
     build(body, close);
     document.body.append(veil);
     const first = body.querySelector('button, textarea, input');
@@ -1190,6 +1512,8 @@
                 try {
                   await call('companion', { id: c.id });
                   close();
+                  if (dayLayer) closeLayer(dayLayer);
+                  V.dropStory();
                   S.day = null;
                   S.pics = null;
                   S.story = null;
@@ -1236,6 +1560,7 @@
                   const r = await call('chat.day', { day: d });
                   S.day = { day: d, label, msgs: r.msgs };
                   close();
+                  if (!dayLayer) dayLayer = openLayer(leaveDay);
                   render();
                   const s = $('#chat-scroll');
                   if (s) s.scrollTop = 0;
@@ -1276,7 +1601,7 @@
       },
       { sticky: true },
     );
-    S.asks.set(m.ask, s.el);
+    S.asks.set(m.ask, s);
   }
 
   // ------------------------------------------------------- images
@@ -1338,15 +1663,23 @@
     );
   }
 
+  let drawLayer = null;
+  function leaveDraw() {
+    drawLayer = null;
+    if (S.view !== 'draw') return;
+    S.view = null;
+    render();
+  }
   async function openDraw() {
     S.view = 'draw';
+    if (!drawLayer) drawLayer = openLayer(leaveDraw);
     render();
     if (!S.drawOpts) {
       try {
         S.drawOpts = await call('draw.options');
       } catch (e) {
         toast(e.message);
-        S.view = null;
+        closeLayer(drawLayer);
       }
       render();
     }
@@ -1405,7 +1738,7 @@
     const header = h(
       'header.bar',
       null,
-      h('button.icon-btn.plain', { type: 'button', 'aria-label': 'Back to Images', onclick: () => { S.view = null; render(); } }, icon('back')),
+      h('button.icon-btn.plain', { type: 'button', 'aria-label': 'Back to Images', onclick: () => closeLayer(drawLayer) }, icon('back')),
       h('h1', { text: 'Draw' }),
     );
     const screen = h('section.screen', { 'aria-label': 'Draw' }, header);
@@ -1684,7 +2017,7 @@
             S.drawOpts = null;
             draft.ready = false;
             const kept = draft.prompt;
-            S.view = null;
+            closeLayer(drawLayer);
             draft.prompt = kept;
             render();
             toast('Drawing on your PC…');
@@ -1701,479 +2034,15 @@
   }
 
   // ------------------------------------------------------- Voces Mundi
+  //
+  // In voces.js: the stories and worlds, and playing a story.
 
-  function artStyle(art, picRef, el) {
-    const cols = (art && art.colors) || ['#8a6bd6', '#3a2a5a', '#1a1030'];
-    el.style.backgroundImage = 'linear-gradient(' + ((art && art.angle) || 135) + 'deg, ' + cols.join(', ') + ')';
-    if (picRef) {
-      picture(picRef, false).then((p) => (el.style.backgroundImage = 'url("' + p.url + '")'), () => {});
-    }
-    return el;
-  }
-
-  function personAv(p, size) {
-    const el = h('span.av', { style: size ? { width: size + 'px', height: size + 'px' } : null, title: p.name, 'aria-hidden': 'true' });
-    artStyle(p.art, p.picture, el);
-    if (!p.picture) el.textContent = (p.name || '?').trim().charAt(0).toUpperCase();
-    return el;
-  }
-
-  async function loadVoces() {
-    try {
-      S.voces = await call('voces');
-    } catch (e) {
-      S.voces = { stories: [], worlds: [], error: e.message };
-    }
-    if (S.tab === 'voces' && !S.story) render();
-  }
-
-  function renderVoces() {
-    const header = h('header.bar', null, h('h1', { text: 'Voces Mundi' }));
-    const body = h('div.scroll');
-    tuckOn(body, 'top');
-    const v = S.voces;
-    if (!v) {
-      body.append(h('div.empty', null, h('div.spinner', { style: { margin: '0 auto' } })));
-    } else if (v.error) {
-      body.append(h('div.empty', { text: v.error }));
-    } else {
-      const cards = h('div.cards');
-      if (v.stories.length) {
-        cards.append(h('h3', { text: 'Carry on' }));
-        for (const s of v.stories.slice(0, 12)) {
-          const card = h(
-            'button.card',
-            { type: 'button', onclick: () => openStory(s.id) },
-            h('b', { text: s.title }),
-            h('span', { text: s.player + ' in ' + s.world + (s.place ? ' · ' + s.place : '') }),
-            h('span', { text: s.turns + ' turns · ' + when(s.at) }),
-          );
-          cards.append(artStyle(s.art, s.picture, card));
-        }
-      }
-      cards.append(h('h3', { text: 'Start a story' }));
-      if (!v.worlds.length) cards.append(h('div.empty', { text: 'No worlds yet. Make one in Voces Mundi on your PC.' }));
-      for (const w of v.worlds) {
-        const card = h(
-          'button.card',
-          { type: 'button', onclick: () => newStory(w.id) },
-          w.adult ? h('span.badge', { text: '18+' }) : null,
-          h('b', { text: w.name }),
-          h('span', { text: w.line }),
-          h('div.tags', null, w.tags.map((t) => h('em', { text: t })), h('em', { text: w.cast + ' people' })),
-        );
-        cards.append(artStyle(w.art, w.picture, card));
-      }
-      cards.append(h('p.note', { text: 'Make and change worlds and characters in Voces Mundi on your PC.', style: { textAlign: 'center' } }));
-      body.append(cards);
-    }
-    return h('section.screen', { 'aria-label': 'Voces Mundi' }, header, body);
-  }
-
-  async function newStory(worldId) {
-    let info;
-    try {
-      info = await call('voces.new', { world: worldId });
-    } catch (e) {
-      return toast(e.message);
-    }
-    const pick = { player: info.player, cast: new Set(info.cast), opening: info.openings[0] || null, difficulty: 'neutral', title: '' };
-    if (!info.difficulties.some((d) => d.id === 'neutral') && info.difficulties[0]) pick.difficulty = info.difficulties[0].id;
-    sheet('A new story in ' + info.world.name, (body, close) => {
-      const draw = () => {
-        body.querySelectorAll('.part').forEach((x) => x.remove());
-        const part = h('div.part');
-        part.append(h('div.note', { text: 'You play', style: { margin: '6px 0' } }));
-        part.append(
-          h(
-            'div.chips',
-            null,
-            info.characters.map((c) =>
-              h('button.pill' + (pick.player === c.id ? '.on' : ''), { type: 'button', onclick: () => { pick.player = c.id; pick.cast.delete(c.id); draw(); } }, personAv(c, 20), c.name),
-            ),
-          ),
-        );
-        const castable = info.characters.filter((c) => info.castIds.includes(c.id) && c.id !== pick.player);
-        if (castable.length) {
-          part.append(h('div.note', { text: 'Who is there at the start', style: { margin: '14px 0 6px' } }));
-          part.append(
-            h(
-              'div.chips',
-              null,
-              castable.map((c) =>
-                h('button.pill' + (pick.cast.has(c.id) ? '.on' : ''), { type: 'button', onclick: () => { pick.cast.has(c.id) ? pick.cast.delete(c.id) : pick.cast.add(c.id); draw(); } }, personAv(c, 20), c.name),
-              ),
-            ),
-          );
-        }
-        if (info.openings.length > 1) {
-          part.append(h('div.note', { text: 'How it begins', style: { margin: '14px 0 6px' } }));
-          part.append(
-            h('div.list', null, info.openings.map((o) => h('button.item' + (pick.opening === o ? '.on' : ''), { type: 'button', onclick: () => { pick.opening = o; draw(); } }, h('span.grow', null, h('b', { text: o }))))),
-          );
-        }
-        part.append(h('div.note', { text: 'How hard', style: { margin: '14px 0 6px' } }));
-        part.append(h('div.seg', null, info.difficulties.map((d) => h('button', { type: 'button', 'aria-pressed': pick.difficulty === d.id ? 'true' : 'false', onclick: () => { pick.difficulty = d.id; draw(); } }, d.label))));
-        const chosen = info.difficulties.find((d) => d.id === pick.difficulty);
-        if (chosen) part.append(h('p.note', { text: chosen.blurb, style: { margin: '6px 0 0' } }));
-        const title = h('input', { type: 'text', placeholder: 'Title (optional)', style: { marginTop: '14px', width: '100%', borderRadius: '14px', border: '1px solid var(--line)', background: 'var(--faint)', padding: '12px', fontSize: '16px' } });
-        title.value = pick.title;
-        title.addEventListener('input', () => (pick.title = title.value));
-        part.append(title);
-        part.append(
-          h(
-            'div.actions',
-            { style: { marginTop: '16px' } },
-            h('button.btn', { type: 'button', onclick: close }, 'Cancel'),
-            h('button.btn.go', {
-              type: 'button',
-              disabled: !pick.player,
-              onclick: async (e) => {
-                e.target.disabled = true;
-                try {
-                  const r = await call('voces.start', { world: worldId, player: pick.player, cast: [...pick.cast], opening: pick.opening, difficulty: pick.difficulty, title: pick.title }, 120000);
-                  close();
-                  S.story = { id: r.story.id };
-                  storyEvent(r.story, true);
-                } catch (err) {
-                  toast(err.message);
-                  e.target.disabled = false;
-                }
-              },
-            }, 'Start'),
-          ),
-        );
-        body.append(part);
-      };
-      draw();
-    });
-  }
-
-  async function openStory(id) {
-    try {
-      const r = await call('voces.open', { story: id }, 120000);
-      S.story = { id };
-      storyEvent(r.story, true);
-    } catch (e) {
-      toast(e.message);
-    }
-  }
-
-  function closeStory() {
-    call('voces.close').catch(() => {});
-    S.story = null;
-    turnEls.clear();
-    loadVoces();
-    render();
-  }
-
-  function storyEvent(m, fresh) {
-    if (!m) return;
-    const st = fresh ? { turns: new Map() } : S.story;
-    if (!st) return;
-    st.turns = st.turns || new Map();
-    for (const t of m.turns || []) st.turns.set(t.id, t);
-    for (const k in m) if (k !== 'turns') st[k] = m[k];
-    for (const id of [...st.turns.keys()]) if (!st.order.includes(id)) st.turns.delete(id);
-    S.story = st;
-    if (S.tab !== 'voces') return;
-    if (fresh || !$('#story-list')) {
-      turnEls.clear();
-      render();
-    } else updateStory();
-  }
-
-  const turnEls = new Map();
-
-  function renderStory() {
-    const s = S.story;
-    const cast = (s.cast || []).filter((p) => p.here && !p.you);
-    const header = h(
-      'header.bar',
-      null,
-      h('button.icon-btn.plain', { type: 'button', 'aria-label': 'Back to Voces Mundi', onclick: closeStory }, icon('back')),
-      h('span.titles', null, h('b', { text: s.title || '' }), h('span#story-place', { text: s.place || s.world || '' })),
-      h('button.cast-btn', { type: 'button', 'aria-label': 'Who is here', onclick: castSheet }, cast.slice(0, 3).map((p) => personAv(p, 26)), icon('down', 16)),
-    );
-    const list = h('div.story#story-list');
-    const scroller = h('div.scroll#story-scroll', null, list);
-    stick(scroller, list);
-    const screen = h('section.screen', { 'aria-label': s.title || 'Story' }, header, scroller, h('div#story-recap'), renderStoryComposer());
-    requestAnimationFrame(() => {
-      updateStory(true);
-      scrollChat(true);
-    });
-    return screen;
-  }
-
-  function turnEl(t, s) {
-    const roll = t.roll ? h('span.roll', { text: '🎲 ' + t.roll.n + ' · ' + t.roll.outcome }) : null;
-    switch (t.kind) {
-      case 'scene':
-        return h('div.divider', { text: t.text });
-      case 'picture':
-        return t.picture ? picTile(t.picture, { label: 'Scene picture' }) : h('div.note', { text: 'This picture is missing.' });
-      case 'narrator':
-        return h('div.narr', { html: marked(t.text).replace(/\n/g, '<br>') });
-      case 'character': {
-        const p = (s.cast || []).find((c) => c.id === t.speakerId) || { name: t.speaker };
-        return h('div.turn-who', null, personAv(p), h('div.say', null, h('span.nm', { text: t.speaker }), h('span', { html: marked(t.text).replace(/\n/g, '<br>') })));
-      }
-      default: {
-        const label = t.kind === 'act' ? s.player + ' does' : t.kind === 'ask' ? 'You ask the narrator' : s.player;
-        return h(
-          'div.mine.' + t.kind,
-          null,
-          h('span.nm', { text: label }),
-          roll,
-          h('span.txt', { html: (t.kind === 'say' ? marked(t.text) : esc(t.text)).replace(/\n/g, '<br>') }),
-        );
-      }
-    }
-  }
-
-  function updateStory(fresh) {
-    const list = $('#story-list');
-    const s = S.story;
-    if (!list || !s) return;
-    const scroller = $('#story-scroll');
-    const nearEnd = !scroller || scroller.scrollHeight - scroller.scrollTop - scroller.clientHeight < 160;
-    if (fresh) {
-      turnEls.clear();
-      list.textContent = '';
-    }
-    if (!s.ready && !(s.order || []).length) {
-      list.textContent = '';
-      list.append(h('div.empty', null, h('div.spinner', { style: { margin: '0 auto' } })));
-      return;
-    }
-    const wanted = [];
-    for (const id of s.order || []) {
-      const t = s.turns.get(id);
-      if (!t) continue;
-      const sig = JSON.stringify([t.text, t.kind, t.speaker, t.picture, t.roll]);
-      let entry = turnEls.get(id);
-      if (!entry || entry.sig !== sig) {
-        const el = turnEl(t, s);
-        if (entry) entry.el.replaceWith(el);
-        entry = { el, sig };
-        turnEls.set(id, entry);
-      }
-      wanted.push(entry.el);
-    }
-    for (const [id, entry] of turnEls) {
-      if (!(s.order || []).includes(id)) {
-        entry.el.remove();
-        turnEls.delete(id);
-      }
-    }
-    // What is being written now.
-    if (s.writing) {
-      const w = s.writing;
-      const live = w.who
-        ? h('div.turn-who', null, personAv((s.cast || []).find((c) => c.id === w.who) || { name: w.name || '?' }), h('div.say', null, h('span.nm', { text: w.name || '' }), h('span', { html: marked(w.text).replace(/\n/g, '<br>') }), h('span.caret')))
-        : h('div.narr', { html: marked(w.text).replace(/\n/g, '<br>') }, h('span.caret'));
-      wanted.push(live);
-    } else if (s.busy) {
-      wanted.push(h('div.note', { text: (s.writer || 'The narrator') + ' is writing…' }));
-    }
-    if (s.error) wanted.push(h('div.error', { text: s.error }));
-    list.textContent = '';
-    for (const el of wanted) list.append(el);
-    const place = $('#story-place');
-    if (place) place.textContent = s.place || s.world || '';
-    const recap = $('#story-recap');
-    if (recap) {
-      recap.textContent = '';
-      if (s.recap || s.recapping) {
-        recap.append(
-          h(
-            'div.recap',
-            null,
-            h('b', { text: 'So far' }),
-            h('div', { text: s.recapping && !s.recap ? 'Writing a recap…' : s.recap }),
-            s.recap ? h('div', { style: { textAlign: 'right' } }, h('button.pill', { type: 'button', onclick: () => storyOp('closeRecap') }, 'Close')) : null,
-          ),
-        );
-      }
-    }
-    const state = $('#story-state');
-    if (state) state.replaceWith(storyState());
-    if (nearEnd) scrollChat(false);
-  }
-
-  function storyOp(op, args) {
-    return call('story.' + op, args).catch((e) => toast(e.message));
-  }
-
-  function storyState() {
-    const s = S.story;
-    const row = h('div.center-row#story-state');
-    if (s.busy) {
-      row.append(h('button.pill', { type: 'button', onclick: () => storyOp('stop') }, icon('stop'), 'Stop'));
-      if (s.chain > 0) {
-        row.append(h('button.pill' + (s.jumpedIn ? '.on' : ''), { type: 'button', onclick: () => storyOp('jumpIn') }, s.jumpedIn ? 'Your turn next' : 'Jump in'));
-      }
-    } else if (s.canRetry) {
-      row.append(h('button.pill', { type: 'button', onclick: () => storyOp('retry') }, icon('retry'), 'Try again'));
-    }
-    if (s.drawing) row.append(h('span.note', { text: 'Drawing the scene…' }));
-    return row;
-  }
-
-  const MODES = [
-    ['say', 'Say', 'What do you say?'],
-    ['act', 'Do', 'What do you do?'],
-    ['ask', 'Ask the narrator', 'Ask for something: “let night fall”'],
-  ];
-
-  function renderStoryComposer() {
-    const mode = MODES.find((m) => m[0] === S.storyMode) || MODES[0];
-    const input = h('textarea#story-input', { rows: 1, placeholder: mode[2], 'aria-label': mode[1], enterkeyhint: 'send', oninput: () => { grow(input); if (S.story.busy && !S.story.jumpedIn && S.story.chain > 0) storyOp('jumpIn'); } });
-    input.value = store('vox.storyDraft') || '';
-    input.addEventListener('input', () => store('vox.storyDraft', input.value));
-    const modes = h(
-      'div.modes',
-      null,
-      MODES.map((m) =>
-        h('button.pill' + (S.storyMode === m[0] ? '.on' : ''), { type: 'button', 'aria-pressed': S.storyMode === m[0] ? 'true' : 'false', onclick: () => { S.storyMode = m[0]; const v = input.value; render(); const i = $('#story-input'); if (i) { i.value = v; } } }, m[1]),
-      ),
-      S.storyMode !== 'ask'
-        ? h('button.pill' + (S.roll ? '.on' : ''), { type: 'button', 'aria-pressed': S.roll ? 'true' : 'false', 'aria-label': 'Roll the dice for this turn', title: 'Roll for this turn: a lie, a sneak, a leap', onclick: () => { S.roll = !S.roll; const v = input.value; render(); const i = $('#story-input'); if (i) i.value = v; } }, icon('dice'))
-        : null,
-    );
-    const go = async () => {
-      const text = input.value.trim();
-      const s = S.story;
-      if (!text || !s || s.busy) return;
-      try {
-        await call('story.send', { kind: S.storyMode, text, roll: S.roll && S.storyMode !== 'ask' });
-        input.value = '';
-        store('vox.storyDraft', null);
-        S.roll = false;
-        grow(input);
-      } catch (e) {
-        toast(e.message);
-      }
-    };
-    requestAnimationFrame(() => grow(input));
-    return h(
-      'div.composer',
-      null,
-      storyState(),
-      modes,
-      h(
-        'div.row',
-        null,
-        input,
-        h('button.round-btn.soft', { type: 'button', 'aria-label': 'Let the story go on', title: 'Let the story go on', onclick: () => storyOp('continue') }, icon('forward')),
-        h('button.round-btn.go', { type: 'button', 'aria-label': 'Send', onclick: go }, icon('send')),
-      ),
-    );
-  }
-
-  function castSheet() {
-    const s = S.story;
-    sheet('Who is here', (body, close) => {
-      const draw = () => {
-        body.querySelectorAll('.part').forEach((x) => x.remove());
-        const st = S.story;
-        const part = h('div.part');
-        const here = (st.cast || []).filter((p) => p.here);
-        const away = (st.cast || []).filter((p) => !p.here);
-        const list = h('div.list');
-        for (const p of here) {
-          list.append(
-            h(
-              'div.item',
-              null,
-              personAv(p, 36),
-              h('span.grow', null, h('b', { text: p.name }), h('span', { text: p.you ? 'You' : (p.pinned ? 'Pinned: stays here' : 'Here') + (p.guest ? ' · guest from another world' : '') })),
-              p.you
-                ? null
-                : h('button.pill' + (p.pinned ? '.on' : ''), { type: 'button', 'aria-label': (p.pinned ? 'Unpin ' : 'Pin ') + p.name, onclick: async () => { await storyOp('pin', { id: p.id, on: !p.pinned }); p.pinned = !p.pinned; draw(); } }, icon('pin')),
-              p.you ? null : h('button.pill', { type: 'button', disabled: st.busy, onclick: async () => { await storyOp('sendAway', { id: p.id }); close(); } }, 'Send away'),
-            ),
-          );
-        }
-        part.append(list);
-        if (away.length) {
-          part.append(h('div.note', { text: 'Not here', style: { margin: '12px 0 4px' } }));
-          const l2 = h('div.list');
-          for (const p of away) {
-            l2.append(
-              h(
-                'div.item',
-                null,
-                personAv(p, 36),
-                h('span.grow', null, h('b', { text: p.name })),
-                h('button.pill', { type: 'button', disabled: st.busy, onclick: async () => { await storyOp('bringIn', { id: p.id }); close(); } }, icon('plus', 14), 'Bring in'),
-              ),
-            );
-          }
-          part.append(l2);
-        }
-        const guests = st.guestsOpen ? st.guests || [] : [];
-        if (guests.length) {
-          part.append(h('div.note', { text: 'From other worlds', style: { margin: '12px 0 4px' } }));
-          const l3 = h('div.list');
-          for (const p of guests) {
-            l3.append(
-              h(
-                'div.item',
-                null,
-                personAv(p, 36),
-                h('span.grow', null, h('b', { text: p.name })),
-                h('button.pill', { type: 'button', disabled: st.busy, onclick: async () => { await storyOp('invite', { id: p.id }); close(); } }, icon('plus', 14), 'Bring in'),
-              ),
-            );
-          }
-          part.append(l3);
-        }
-        part.append(h('div.note', { text: 'Comings and goings', style: { margin: '16px 0 6px' } }));
-        part.append(
-          h(
-            'div.seg',
-            null,
-            [['calm', 'Calm'], ['normal', 'Normal'], ['busy', 'Busy']].map(([id, label]) =>
-              h('button', { type: 'button', 'aria-pressed': st.liveliness === id ? 'true' : 'false', onclick: async () => { await storyOp('liveliness', { value: id }); st.liveliness = id; draw(); } }, label),
-            ),
-          ),
-        );
-        part.append(h('div.note', { text: 'Guests from other worlds', style: { margin: '14px 0 6px' } }));
-        part.append(
-          h(
-            'div.seg',
-            null,
-            [[false, 'Off'], [true, 'On']].map(([on, label]) =>
-              h('button', { type: 'button', 'aria-pressed': !!st.guestsOpen === on ? 'true' : 'false', onclick: async () => { await storyOp('guests', { on }); st.guestsOpen = on; draw(); } }, label),
-            ),
-          ),
-        );
-        part.append(h('div.note', { text: 'Replies in a row', style: { margin: '14px 0 6px' } }));
-        part.append(
-          h(
-            'div.seg',
-            null,
-            [0, 1, 2, 3, 4].map((n) =>
-              h('button', { type: 'button', 'aria-pressed': st.chain === n ? 'true' : 'false', onclick: async () => { await storyOp('chain', { value: n }); st.chain = n; draw(); } }, n === 0 ? 'Off' : String(n)),
-            ),
-          ),
-        );
-        part.append(
-          h(
-            'div.actions',
-            { style: { marginTop: '18px', justifyContent: 'stretch' } },
-            h('button.btn', { type: 'button', style: { flex: '1' }, disabled: st.recapping, onclick: () => { storyOp('recap'); close(); } }, 'Recap so far'),
-            S.state.draw ? h('button.btn', { type: 'button', style: { flex: '1' }, disabled: st.drawing, onclick: () => { storyOp('drawScene'); close(); toast('Drawing the scene on your PC…'); } }, 'Draw the scene') : null,
-          ),
-        );
-        body.append(part);
-      };
-      draw();
-    });
-    return s;
-  }
+  const V = window.VoxVoces({
+    h, $, esc, marked, icon, ICONS, toast, store, openLayer, closeLayer, when, call, S,
+    render, renderSoon, sheet, tuckOn, stick, scrollChat, grow, growSoon, keepDraft, dropDraft, busyWith,
+    picture, picTile, shrink,
+    canDraw: () => !!(S.state && S.state.draw),
+  });
 
   // ------------------------------------------------------- start
 
@@ -2220,8 +2089,8 @@
   });
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-      const v = $('.viewer') || $('.veil');
-      if (v && !(v.classList.contains('veil') && $('.sheet .actions .btn.go', v) && S.asks.size)) v.remove();
+      const top = layers[layers.length - 1];
+      if (top && !top.sticky) closeLayer(top);
     }
     if (e.key === 'Enter' && !e.shiftKey && window.matchMedia('(pointer: fine)').matches) {
       if (e.target.id === 'chat-input') {

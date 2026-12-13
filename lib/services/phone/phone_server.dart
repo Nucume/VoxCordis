@@ -183,6 +183,8 @@ class PhoneServer {
     '/app.js': ('app.js', 'text/javascript; charset=utf-8'),
     '/app.css': ('app.css', 'text/css; charset=utf-8'),
     '/cipher.js': ('cipher.js', 'text/javascript; charset=utf-8'),
+    '/voces.js': ('voces.js', 'text/javascript; charset=utf-8'),
+    '/voces.css': ('voces.css', 'text/css; charset=utf-8'),
     '/manifest.webmanifest': (
       'manifest.webmanifest',
       'application/manifest+json',
@@ -539,7 +541,9 @@ class _Link implements PhoneLink {
   }
 
   Future<void> _onMessage(Map<String, Object?> msg) async {
-    final id = msg['id'];
+    // The call's number: "q" since requests carry ids of their own; a
+    // page from before that sent it as "id".
+    final id = msg['q'] ?? msg['id'];
     final op = '${msg['op']}';
     if (!ready) {
       // The first sealed message: pairing, or a paired phone coming back.

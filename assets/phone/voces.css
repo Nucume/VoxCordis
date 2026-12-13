@@ -1,0 +1,167 @@
+/* Voces Mundi on the phone: what voces.js adds over app.css. */
+
+/* Text to write in a sheet or form */
+.field {
+  width: 100%; border-radius: 14px; border: 1px solid var(--line); background: var(--faint);
+  padding: 12px; font-size: 16px; outline: none; resize: vertical; color: var(--text);
+}
+textarea.field { line-height: 1.45; }
+.field:focus { border-color: color-mix(in srgb, var(--accent) 60%, var(--line)); }
+
+.btn.danger { background: var(--danger); color: #fff; border-color: transparent; }
+.item.danger b { color: var(--danger); }
+
+/* An on/off switch at the end of a list item */
+.switch {
+  flex: none; width: 42px; height: 26px; border-radius: 13px; background: var(--line); position: relative;
+  transition: background .15s;
+}
+.switch::after {
+  content: ""; position: absolute; top: 3px; left: 3px; width: 20px; height: 20px; border-radius: 50%;
+  background: #fff; transition: transform .15s; box-shadow: 0 1px 3px rgba(0,0,0,.3);
+}
+.switch.on { background: var(--accent); }
+.switch.on::after { transform: translateX(16px); }
+
+/* Ticks in a list (Update from the world) */
+.item .box {
+  flex: none; width: 22px; height: 22px; border-radius: 7px; border: 1.5px solid var(--line);
+  display: grid; place-items: center; font-size: 13px; font-weight: 700; color: var(--on-accent);
+}
+.item.on .box { background: var(--accent); border-color: transparent; }
+.item .change { flex: none; font-size: 11px; padding: 2px 8px; border-radius: 7px; background: var(--tile); color: var(--muted); }
+
+/* Search on the Voces Mundi home */
+.find { padding: 10px 12px 0; }
+.find .search { padding: 10px 14px; border-radius: 999px; }
+
+/* A story card: open it, or its menu */
+.card.story-card { padding: 0; }
+.story-card .open {
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 1px; min-height: 96px;
+  padding: 14px 52px 14px 14px; width: 100%; text-align: left; background: none; border: 0; color: inherit;
+}
+.story-card .more {
+  position: absolute; top: 8px; right: 8px; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center; border: 0; color: #fff; background: rgba(0,0,0,.35);
+}
+.story-card .more svg { width: 18px; height: 18px; }
+
+/* The picture behind a story, dimmed */
+.story-screen { position: relative; }
+.backdrop {
+  position: absolute; inset: 0; z-index: 0; pointer-events: none; opacity: 0;
+  background-size: cover; background-position: center; transition: opacity .4s;
+}
+.backdrop.on { opacity: .16; }
+.story-screen > .backdrop ~ * { position: relative; z-index: 1; }
+
+/* Tapping a turn: what can be done with it */
+.story [data-turn] { cursor: pointer; }
+.story .picked { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); outline-offset: 4px; border-radius: 10px; }
+.turn-tools { display: flex; gap: 6px; flex-wrap: wrap; margin-top: -4px; }
+.turn-tools .pill { font-size: 12px; }
+/* Who answers next: quiet until picked */
+.who {
+  display: inline-flex; align-items: center; gap: 4px; border: 0; background: none; padding: 4px 8px;
+  font-size: 12px; color: var(--muted); border-radius: 999px; max-width: 70vw;
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.who.on { color: var(--accent-ink); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.who svg { flex: none; }
+
+/* Story notes */
+ul.notes { margin: 0; padding-left: 20px; font-size: 14px; line-height: 1.5; }
+
+/* A name in Who is here that opens more about them */
+.item .who-btn { border: 0; background: none; padding: 0; text-align: left; align-items: flex-start; color: inherit; font: inherit; }
+
+/* ------------------------------------------------ the library (round 2) */
+
+/* Stories / Worlds / Characters / Lorebooks on the home */
+.home-tabs button { font-size: 12.5px; padding: 7px 2px; }
+
+/* "New world" and friends at the end of a list */
+.card.add-card {
+  min-height: 64px; flex-direction: row; align-items: center; justify-content: center; gap: 8px;
+  background: none; border: 1.5px dashed var(--line); color: var(--muted);
+}
+.card.add-card::before { display: none; }
+.card.add-card b { font-size: 15px; }
+.card.add-card svg { width: 20px; height: 20px; }
+
+.list.people .item .av { font-size: 16px; }
+.list.people .item > .note { flex: none; }
+
+/* A world, character or lorebook page */
+.page { padding-bottom: 28px; }
+.hero {
+  position: relative; margin: 12px; border-radius: 20px; overflow: hidden; min-height: 180px;
+  display: flex; flex-direction: column; justify-content: flex-end; gap: 2px; padding: 16px;
+  color: #fff; background-size: cover; background-position: center;
+}
+.hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, rgba(0,0,0,0) 30%, rgba(0,0,0,.65)); }
+.hero > * { position: relative; }
+.hero b { font-size: 22px; }
+.hero span { font-size: 13px; opacity: .9; }
+.hero .badge { position: absolute; top: 12px; right: 12px; font-size: 11px; padding: 2px 8px; border-radius: 999px; background: rgba(0,0,0,.45); }
+.wide-actions { display: flex; gap: 8px; padding: 0 12px; margin: 4px 0 8px; }
+.wide-actions .btn { flex: 1; }
+.btn.danger-text { background: none; border-color: transparent; color: var(--danger); }
+.tag-chips { padding: 4px 12px 8px; }
+.part-view { margin: 8px 12px; padding: 12px 14px; border-radius: 16px; background: var(--tile); border: 1px solid var(--line); }
+.part-view h3, .ecard h3 {
+  margin: 0 0 8px; font-size: 12px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: .05em;
+}
+.part-view .list { margin: 0 -8px; }
+.part-view .note { margin: 0; }
+.prose { font-size: 14.5px; line-height: 1.55; overflow-wrap: anywhere; }
+.prose p { margin: 0 0 .6em; }
+.prose p:last-child { margin-bottom: 0; }
+
+/* Lorebook entries; the ones "Try it" would bring in are lit */
+.entries .item { background: var(--tile); border-color: var(--line); }
+.entries .item.on { border-color: color-mix(in srgb, var(--accent) 60%, transparent); background: color-mix(in srgb, var(--accent) 14%, transparent); }
+.entries .item.off { opacity: .55; }
+
+/* The editors */
+.editor { padding-bottom: 40px; }
+.ecard { margin: 10px 12px; padding: 14px; border-radius: 18px; background: var(--tile); border: 1px solid var(--line); display: flex; flex-direction: column; gap: 10px; }
+.ecard > .note, .ecard p.note { margin: 0; }
+.efield { display: flex; flex-direction: column; gap: 5px; }
+.efield .lbl { font-size: 12.5px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; }
+.efield .count { font-weight: 400; }
+.efield .hint { font-size: 12px; color: var(--muted); }
+.ecard .switch-row { padding: 8px 0; }
+.ecard .opening { display: flex; flex-direction: column; gap: 8px; padding: 12px 0; border-top: 1px solid var(--line); }
+.ecard .opening:first-child { border-top: 0; padding-top: 0; }
+.tag-picked { padding-right: 6px; }
+.tag-picked .mini {
+  border: 0; background: none; color: inherit; padding: 0 3px; font-size: 14px; line-height: 1; opacity: .7;
+}
+.hint-list { display: flex; flex-direction: column; gap: 3px; }
+.hint-list .note { margin: 0; }
+.pill:disabled { opacity: .4; }
+
+/* A picture to pick: wide for a world, tall for a portrait */
+.pic-box {
+  position: relative; border-radius: 16px; overflow: hidden; background-size: cover; background-position: center;
+  display: grid; place-items: center; color: #fff;
+}
+.pic-box.wide { aspect-ratio: 16 / 9; }
+.pic-box.tall { aspect-ratio: 3 / 4; width: 62%; align-self: center; }
+.pic-box .initial { font-size: 54px; font-weight: 700; opacity: .85; text-shadow: 0 2px 12px rgba(0,0,0,.3); }
+.draw-try { margin-top: 10px; border-radius: 14px; background: var(--tile); display: flex; overflow: hidden; }
+.draw-try.wide { aspect-ratio: 16 / 9; }
+.draw-try.tall { aspect-ratio: 3 / 4; width: 70%; margin-left: auto; margin-right: auto; }
+.draw-try img { width: 100%; height: 100%; object-fit: cover; }
+.draw-try .note { margin: auto; padding: 12px; text-align: center; }
+
+/* Imports (round 3) */
+.item .grow span.wrap { white-space: normal; }
+select.field { appearance: none; -webkit-appearance: none; background-image: linear-gradient(45deg, transparent 50%, var(--muted) 50%), linear-gradient(135deg, var(--muted) 50%, transparent 50%); background-position: calc(100% - 18px) 50%, calc(100% - 13px) 50%; background-size: 5px 5px; background-repeat: no-repeat; padding-right: 34px; }
+.bs-preview { display: flex; flex-direction: column; gap: 6px; }
+.bs-preview p { margin: 0; font-size: 14px; line-height: 1.45; }
+.bs-preview .list { margin: 2px -4px 6px; }
+.sheet ul.notes { margin: 8px 0 0; }
+.switch-row .grow span { white-space: normal; }

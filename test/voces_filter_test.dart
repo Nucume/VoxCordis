@@ -15,6 +15,7 @@ import 'package:companion/services/runtime/runtime_controller.dart';
 import 'package:companion/services/secret_store.dart';
 import 'package:companion/theme/app_theme.dart';
 import 'package:companion/theme/glass_popover.dart';
+import 'package:companion/widgets/calm_progress.dart';
 
 /// The picker's own text: world names also show in a character's sheet.
 Finder _picker(String text) => find.byWidgetPredicate(
@@ -144,7 +145,7 @@ void main() {
     );
     for (
       var i = 0;
-      i < 200 && find.byType(CircularProgressIndicator).evaluate().isNotEmpty;
+      i < 200 && find.byType(CalmSpinner).evaluate().isNotEmpty;
       i++
     ) {
       await tester.runAsync(

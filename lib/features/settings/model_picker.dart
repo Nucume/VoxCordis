@@ -15,6 +15,7 @@ import '../../services/runtime/model_catalog.dart';
 import '../../services/sight.dart';
 import '../../theme/app_theme.dart';
 import '../../theme/glass_popover.dart';
+import '../../widgets/calm_progress.dart';
 import '../../widgets/download_bar.dart';
 
 /// Chooses the companion's brain: a model for the built-in runtime (download
@@ -250,7 +251,7 @@ class _ModelPickerState extends State<ModelPicker> {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                LinearProgressIndicator(borderRadius: BorderRadius.circular(4)),
+                CalmBar(borderRadius: BorderRadius.circular(4)),
                 const SizedBox(height: 10),
                 ValueListenableBuilder(
                   valueListenable: status,
@@ -737,7 +738,7 @@ class _ModelPickerState extends State<ModelPicker> {
                 ? const SizedBox(
                     width: 14,
                     height: 14,
-                    child: CircularProgressIndicator(strokeWidth: 2),
+                    child: CalmSpinner(strokeWidth: 2),
                   )
                 : const Icon(Icons.vpn_key_outlined, size: 16),
             label: const Text('Test this key'),

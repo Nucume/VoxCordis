@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import '../../data/database_key.dart';
 import '../../shell/window_frame.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 
 /// Shown instead of the app when the chats and memories are encrypted but
 /// this computer doesn't have their key: a new computer, or a keyring that
@@ -294,9 +295,7 @@ class _UnlockScreenState extends State<UnlockScreen> {
                         icon: _busy
                             ? const SizedBox.square(
                                 dimension: 16,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                ),
+                                child: CalmSpinner(strokeWidth: 2),
                               )
                             : const Icon(Icons.lock_open_rounded),
                         label: const Text('Unlock'),

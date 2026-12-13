@@ -497,6 +497,11 @@ void main() {
       expect((await phone.receive())['said'], 'hi');
       await phone.send({'id': 3, 'op': 'nope'});
       expect((await phone.receive())['error'], 'Unknown request nope.');
+      // A request with an id of its own: the call's number goes as "q".
+      await phone.send({'q': 4, 'op': 'echo', 'id': 'mira', 'text': 'yo'});
+      final echoed = await phone.receive();
+      expect(echoed['re'], 4);
+      expect(echoed['said'], 'yo');
       await phone.ws.close();
 
       // The code is spent.

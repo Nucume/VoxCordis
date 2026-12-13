@@ -8,6 +8,7 @@ import '../features/chat/chat_controller.dart';
 import '../features/chat/chat_screen.dart';
 import '../features/images/images_screen.dart';
 import '../features/memory/memory_screen.dart';
+import '../features/phone/phone_api.dart';
 import '../features/schedule/schedule_screen.dart';
 import '../features/settings/keep_key_dialog.dart';
 import '../features/settings/settings_screen.dart';
@@ -23,6 +24,7 @@ import '../services/schedule/scheduler.dart';
 import '../services/system/desktop_notifier.dart';
 import '../services/system/system_tools.dart';
 import '../theme/app_theme.dart';
+import '../theme/baked_paint.dart';
 import 'companion_card.dart';
 import 'runtime_status.dart';
 
@@ -142,17 +144,19 @@ class _HomeShellState extends State<HomeShell>
       );
     };
     services.webTools.ask = (request) async {
-      // Asked from the phone: answered there.
+      final title =
+          '${services.settings.value.companionName} wants to do something '
+          'on ${request.site}';
+      final body = [
+        if (request.why.isNotEmpty) '“${request.why}”',
+        '${request.action[0].toUpperCase()}${request.action.substring(1)}',
+      ].join('\n\n');
+      // Asked from the phone or Telegram: answered there.
+      if (services.chat.forTelegram && services.telegram.linked) {
+        return services.telegram.ask(title: title, body: body);
+      }
       if (services.chat.forPhone && services.phone.anyConnected) {
-        return services.phone.ask(
-          title:
-              '${services.settings.value.companionName} wants to do something '
-              'on ${request.site}',
-          body: [
-            if (request.why.isNotEmpty) '“${request.why}”',
-            '${request.action[0].toUpperCase()}${request.action.substring(1)}',
-          ].join('\n\n'),
-        );
+        return services.phone.ask(title: title, body: body);
       }
       await services.background?.showWindow();
       if (!mounted) return false;
@@ -163,6 +167,13 @@ class _HomeShellState extends State<HomeShell>
       );
     };
     services.calendarTools.ask = (change) async {
+      if (services.chat.forTelegram && services.telegram.linked) {
+        final q = PhoneApi.calendarQuestion(
+          services.settings.value.companionName,
+          change,
+        );
+        return services.telegram.ask(title: q.title, body: q.body, yes: q.yes);
+      }
       if (services.chat.forPhone && services.phone.anyConnected) {
         return services.phone.askCalendar(change);
       }
@@ -488,18 +499,26 @@ class _HomeShellState extends State<HomeShell>
                                 ),
                               ],
                             ),
-                            child: DecoratedBox(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(
-                                  22 + (16 - 22) * t,
-                                ),
-                                gradient: LinearGradient(
-                                  begin: Alignment.topLeft,
-                                  end: Alignment.bottomRight,
-                                  colors: [
-                                    for (final c in palette.glassSheen)
-                                      Color.alphaBlend(c, palette.glass),
-                                  ],
+                            // The sheen is one small picture stretched to
+                            // the glass on each frame (see BakedDecoration),
+                            // with the corners cut by the clip.
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(
+                                22 + (16 - 22) * t,
+                              ),
+                              child: DecoratedBox(
+                                decoration: BakedDecoration(
+                                  BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topLeft,
+                                      end: Alignment.bottomRight,
+                                      colors: [
+                                        for (final c in palette.glassSheen)
+                                          Color.alphaBlend(c, palette.glass),
+                                      ],
+                                    ),
+                                  ),
+                                  stretch: const Size(96, 192),
                                 ),
                               ),
                             ),

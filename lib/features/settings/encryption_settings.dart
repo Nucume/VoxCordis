@@ -5,6 +5,7 @@ import '../../app_scope.dart';
 import '../../data/database_key.dart';
 import '../../services/secret_store.dart';
 import '../../theme/app_theme.dart';
+import '../../widgets/calm_progress.dart';
 import 'keep_key_dialog.dart';
 import 'locked_chats_section.dart';
 
@@ -208,7 +209,7 @@ class _EncryptionSettingsState extends State<EncryptionSettings> {
                 padding: EdgeInsets.all(8),
                 child: SizedBox.square(
                   dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
+                  child: CalmSpinner(strokeWidth: 2),
                 ),
               ),
           ],

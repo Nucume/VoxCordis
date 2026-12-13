@@ -274,29 +274,35 @@ class _TitleBarState extends State<_TitleBar> {
                     ? windowManager.unmaximize()
                     : windowManager.maximize(),
                 onSecondaryTap: windowManager.popUpWindowMenu,
-                child: AnimatedOpacity(
-                  duration: const Duration(milliseconds: 200),
-                  opacity: focused ? 1 : 0.55,
-                  child: Row(
-                    children: [
-                      const SizedBox(width: 14),
-                      Image.asset(
-                        'assets/brand/app_icon.png',
-                        width: 16,
-                        height: 16,
-                        filterQuality: FilterQuality.medium,
+                // Dimmed at once when another window has the focus: a fade
+                // here redraws the whole window a dozen times just as the
+                // desktop is busy switching windows.
+                child: Row(
+                  children: [
+                    const SizedBox(width: 14),
+                    Image.asset(
+                      'assets/brand/app_icon.png',
+                      width: 16,
+                      height: 16,
+                      filterQuality: FilterQuality.medium,
+                      opacity: focused
+                          ? null
+                          : const AlwaysStoppedAnimation(0.55),
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'VoxCordis',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        letterSpacing: 0.3,
+                        color: focused
+                            ? palette.textMuted
+                            : palette.textMuted.withValues(
+                                alpha: palette.textMuted.a * 0.55,
+                              ),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        'VoxCordis',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          letterSpacing: 0.3,
-                          color: palette.textMuted,
-                        ),
-                      ),
-                    ],
-                  ),
+                    ),
+                  ],
                 ),
               ),
             ),

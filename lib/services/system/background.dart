@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../../data/settings.dart';
 import '../folder_service.dart';
+import 'quit_signal.dart';
 import 'tray.dart';
 import 'windows_native.dart';
 
@@ -97,7 +98,10 @@ class Background with WindowListener {
   Future<void> _apply() async {
     _keepRunning = settings.value.keepRunning;
     if (!_ready) return;
-    await windowManager.setPreventClose(_keepRunning);
+    // Closing the window always comes through [onWindowClose], so the model
+    // is stopped and the chats closed before the app goes. Left to itself
+    // the window closed at once, and the app with it, mid-way.
+    await windowManager.setPreventClose(true);
     if (_keepRunning) {
       _tray ??= Tray.forPlatform(
         onOpen: () => showWindow().ignore(),
@@ -134,7 +138,7 @@ class Background with WindowListener {
 
   /// Brings the window back, e.g. for an approval.
   Future<void> showWindow() async {
-    if (!_ready) return;
+    if (!_ready || _quitting) return;
     if (!await windowManager.isVisible()) await windowManager.show();
     if (await windowManager.isMinimized()) await windowManager.restore();
     await windowManager.show();
@@ -150,10 +154,24 @@ class Background with WindowListener {
     await quit();
   }
 
-  /// Really closes VoxCordis, also with "Close to the system tray" on.
+  /// The most [beforeQuit] may take: a model or a phone that doesn't let go
+  /// never keeps VoxCordis from quitting.
+  static const quitLimit = Duration(seconds: 15);
+
+  bool _quitting = false;
+
+  /// Really closes VoxCordis, also with "Close to the system tray" on. The
+  /// window and the tray icon go at once; the model, the phone link and the
+  /// chats are closed after that.
   Future<void> quit() async {
-    await beforeQuit().catchError((_) {});
+    if (_quitting) return;
+    _quitting = true;
+    // First, so opening VoxCordis again from now on waits for this copy to
+    // go rather than bringing back its window.
+    await QuitSignal.send();
+    if (_ready) await windowManager.hide().catchError((_) {});
     await _tray?.hide().catchError((_) {});
+    await beforeQuit().timeout(quitLimit, onTimeout: () {}).catchError((_) {});
     if (_ready) {
       await windowManager.setPreventClose(false);
       await windowManager.destroy();

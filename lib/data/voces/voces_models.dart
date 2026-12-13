@@ -435,6 +435,7 @@ class VocesWorld {
     required this.name,
     this.line = '',
     this.setting = '',
+    this.chatExamples = const [],
     this.tags = const [],
     this.adult = false,
     this.castIds = const [],
@@ -458,6 +459,25 @@ class VocesWorld {
 
   /// Setting, tone and rules: what the narrator always knows.
   final String setting;
+
+  /// Sample passages showing how scenes read here (style only), each its
+  /// own entry like Soulkyn's chat example boxes. Kept apart from [setting]
+  /// so long samples don't crowd out the rules.
+  final List<String> chatExamples;
+
+  /// Most characters in one example, and most examples the editor offers.
+  static const maxExampleChars = 900;
+  static const maxExamples = 4;
+
+  /// [chatExamples] as the narrator reads them: blanks dropped, each one
+  /// cut at [maxExampleChars].
+  List<String> get promptExamples => [
+    for (final e in chatExamples)
+      if (e.trim().isNotEmpty)
+        e.trim().length <= maxExampleChars
+            ? e.trim()
+            : e.trim().substring(0, maxExampleChars).trimRight(),
+  ];
 
   /// Up to three of [WorldTags.all] (and [WorldTags.mature] in 18+
   /// worlds). The first is the main tag: the story revolves around it.
@@ -498,6 +518,7 @@ class VocesWorld {
     String? name,
     String? line,
     String? setting,
+    List<String>? chatExamples,
     List<String>? tags,
     bool? adult,
     List<String>? castIds,
@@ -515,6 +536,7 @@ class VocesWorld {
     name: name ?? this.name,
     line: line ?? this.line,
     setting: setting ?? this.setting,
+    chatExamples: chatExamples ?? this.chatExamples,
     tags: tags ?? this.tags,
     adult: adult ?? this.adult,
     castIds: castIds ?? this.castIds,
@@ -536,6 +558,7 @@ class VocesWorld {
     'name': name,
     'line': line,
     'setting': setting,
+    if (chatExamples.isNotEmpty) 'chatExamples': chatExamples,
     'tags': tags,
     'adult': adult,
     'cast': castIds,
@@ -556,6 +579,13 @@ class VocesWorld {
     name: _s(json['name']),
     line: _s(json['line']),
     setting: _s(json['setting']),
+    // Worlds saved when this was one text box hold a plain string.
+    chatExamples: json['chatExamples'] is String
+        ? [
+            if (_s(json['chatExamples']).trim().isNotEmpty)
+              _s(json['chatExamples']),
+          ]
+        : _strings(json['chatExamples']),
     tags: WorldTags.only(_strings(json['tags'])),
     adult:
         json['adult'] == true ||

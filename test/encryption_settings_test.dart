@@ -11,6 +11,7 @@ import 'package:companion/data/settings.dart';
 import 'package:companion/features/settings/encryption_settings.dart';
 import 'package:companion/services/runtime/runtime_controller.dart';
 import 'package:companion/services/secret_store.dart';
+import 'package:companion/widgets/calm_progress.dart';
 
 void main() {
   testWidgets('shows the key and takes an own password', (tester) async {
@@ -84,6 +85,6 @@ void main() {
     await tester.pump(const Duration(milliseconds: 400));
     // Re-encrypting starts (companions_test checks the result on disk).
     expect(find.byType(AlertDialog), findsNothing);
-    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(find.byType(CalmSpinner), findsOneWidget);
   });
 }

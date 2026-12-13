@@ -28,12 +28,20 @@ class ScenarioSplit {
   static const maxPeople = 12;
   static const maxEntries = 120;
 
+  /// A block longer than this is cut into parts at paragraph ends, so one
+  /// long section can't land whole in the setting or in one lore entry.
+  static const maxPiece = 1400;
+
   static ScenarioSplit of(String text, {bool manyPeople = false}) {
-    final blocks = _blocks(text.replaceAll('\r\n', '\n').trim());
+    final blocks = _cutBig(
+      _blocks(unbracket(text.replaceAll('\r\n', '\n').trim())),
+      manyPeople,
+    );
     final setting = StringBuffer();
     final entries = <LoreEntry>[];
     final people = <ScenarioPerson>[];
     final seen = <String>{};
+    var lastPartInLore = false;
     for (final b in blocks) {
       final castBlock =
           manyPeople ||
@@ -50,17 +58,23 @@ class ScenarioSplit {
         }
       }
       final whole = b.heading == null ? b.body : '${b.heading}\n${b.body}';
-      if (setting.length + whole.length <= settingChars ||
-          setting.isEmpty && entries.isEmpty) {
+      // The later parts of a long section follow its first part into the
+      // lorebook, rather than a short tail slipping into the setting.
+      final follows = b.part > 1 && lastPartInLore;
+      if (!follows &&
+          (setting.length + whole.length <= settingChars ||
+              setting.isEmpty && entries.isEmpty)) {
+        lastPartInLore = false;
         if (setting.isNotEmpty) setting.write('\n\n');
         setting.write(whole);
         continue;
       }
+      lastPartInLore = true;
       if (entries.length >= maxEntries) continue;
       entries.add(
         LoreEntry(
           title: b.heading ?? _title(b.body),
-          keys: _keys(b.heading, b.body),
+          keys: keysFor(b.base ?? b.heading, b.body),
           text: b.body,
         ),
       );
@@ -84,6 +98,78 @@ class ScenarioSplit {
     r'^\s*(?:#{1,6}\s+(.+?)\s*#*|\*\*([^*]{2,60})\*\*:?|__([^_]{2,60})__:?|'
     r'([A-Z][A-Z0-9 &/\x27-]{2,40}):?|([A-Z][^.!?:\n]{1,40}):)\s*$',
   );
+
+  /// Prompts written as `[SECTION NAME:` … `]` blocks (common in game and
+  /// roleplay cards) get a heading per section, so each one splits on
+  /// its own. Text with fewer than two such sections is left as it is.
+  static String unbracket(String text) {
+    final open = RegExp(r'^\[([^\n\]:]{2,60}):[ \t]*$', multiLine: true);
+    if (open.allMatches(text).length < 2) return text;
+    return text
+        .replaceAllMapped(open, (m) => '## ${m.group(1)!.trim()}')
+        .replaceAll(RegExp(r'^[ \t]*\][ \t]*\n?', multiLine: true), '');
+  }
+
+  /// Cuts blocks longer than [maxPiece] into parts, each at paragraph
+  /// ends (or line, then sentence ends when there are no paragraphs). A
+  /// part after the first is titled `heading (2)` and keeps the heading
+  /// as [base] for its keywords. People lists stay whole.
+  static List<({String? heading, String body, String? base, int part})> _cutBig(
+    List<({String? heading, String body})> blocks,
+    bool manyPeople,
+  ) {
+    final out = <({String? heading, String body, String? base, int part})>[];
+    for (final b in blocks) {
+      final isCast =
+          manyPeople ||
+          (b.heading != null && _castHeading.hasMatch(b.heading!));
+      if (isCast || b.body.length <= maxPiece) {
+        out.add((heading: b.heading, body: b.body, base: null, part: 0));
+        continue;
+      }
+      final parts = _pieces(b.body);
+      for (var i = 0; i < parts.length; i++) {
+        out.add((
+          heading: i == 0
+              ? b.heading
+              : '${b.heading ?? _title(parts[i])} (${i + 1})',
+          body: parts[i],
+          base: i == 0 ? null : b.heading,
+          part: i + 1,
+        ));
+      }
+    }
+    return out;
+  }
+
+  /// [text] cut at paragraph ends, and any paragraph still longer than
+  /// [maxPiece] at line ends, then sentence ends.
+  static List<String> _units(String text, int level) {
+    final seps = [RegExp(r'\n\s*\n'), RegExp(r'\n'), RegExp(r'(?<=[.!?])\s+')];
+    if (level >= seps.length) return [text];
+    return [
+      for (final u in text.split(seps[level]).map((u) => u.trim()))
+        if (u.isNotEmpty)
+          if (u.length > maxPiece) ..._units(u, level + 1) else u,
+    ];
+  }
+
+  /// [body] in parts of at most [maxPiece] characters where it can be.
+  static List<String> _pieces(String body) {
+    final units = _units(body, 0);
+    final parts = <String>[];
+    final cur = StringBuffer();
+    for (final u in units) {
+      if (cur.isNotEmpty && cur.length + u.length + 2 > maxPiece) {
+        parts.add(cur.toString().trim());
+        cur.clear();
+      }
+      if (cur.isNotEmpty) cur.write('\n\n');
+      cur.write(u);
+    }
+    if (cur.isNotEmpty) parts.add(cur.toString().trim());
+    return parts;
+  }
 
   static List<({String? heading, String body})> _blocks(String text) {
     final out = <({String? heading, String body})>[];
@@ -187,7 +273,7 @@ class ScenarioSplit {
 
   /// The heading's words, and names said often in the body: capitalised
   /// words not at the start of a sentence.
-  static List<String> _keys(String? heading, String body) {
+  static List<String> keysFor(String? heading, String body) {
     final keys = <String>[];
     if (heading != null) {
       final h = heading

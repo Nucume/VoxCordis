@@ -258,6 +258,27 @@ void main() {
     expect(engine.clean('Rain falls.\n\nTomas: Oi!', null), 'Rain falls.');
   });
 
+  test('a reply out of room ends at its last full sentence', () {
+    expect(
+      StoryEngine.toLastSentence('Rain falls. The door creaks open and a'),
+      'Rain falls.',
+    );
+    expect(
+      StoryEngine.toLastSentence('*She smiles.* "Come in!" Mira waves you'),
+      '*She smiles.* "Come in!"',
+    );
+    expect(
+      StoryEngine.toLastSentence('"Wait…" he says. “No, I mean—'),
+      '"Wait…" he says.',
+    );
+    expect(
+      StoryEngine.toLastSentence('First.\n\nThen the 3.5 m wall rose up and'),
+      'First.',
+    );
+    // Nothing ends: kept as it is.
+    expect(StoryEngine.toLastSentence('The door creaks '), 'The door creaks');
+  });
+
   test('a narrator reply may start with a new place', () {
     var s = StoryEngine.splitPlace('Place: The Gull tavern\nSmoke hangs.');
     expect(s.place, 'The Gull tavern');

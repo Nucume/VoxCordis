@@ -170,6 +170,13 @@ bool FlutterWindow::OnCreate() {
       [this](const flutter::MethodCall<flutter::EncodableValue>& call,
              std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>
                  result) {
+        if (call.method_name() == "quitting") {
+          // A second launch from now on waits for this copy to go instead of
+          // bringing its window back (main.cpp).
+          ::SetPropW(GetHandle(), kQuittingProp, reinterpret_cast<HANDLE>(1));
+          result->Success();
+          return;
+        }
         if (call.method_name() != "maxButton") {
           result->NotImplemented();
           return;
@@ -290,6 +297,7 @@ void FlutterWindow::SetMaxButtonState(bool hover, bool down) {
 
 void FlutterWindow::OnDestroy() {
   HideTray();
+  ::RemovePropW(GetHandle(), kQuittingProp);
   if (flutter_controller_) {
     flutter_controller_ = nullptr;
   }

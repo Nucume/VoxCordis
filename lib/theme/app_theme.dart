@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../data/looks.dart';
+import 'baked_paint.dart';
 
 /// The app's colours for one brightness: frosted, mostly solid panels over
 /// soft colour glows on a solid base.
@@ -411,14 +412,16 @@ class GlassPanel extends StatelessWidget {
     final r = BorderRadius.circular(radius);
     final palette = context.palette;
     final panel = DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: r,
-        color: palette.glass,
-        border: Border.all(color: palette.glassBorder, width: 1),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: palette.glassSheen,
+      decoration: BakedDecoration(
+        BoxDecoration(
+          borderRadius: r,
+          color: palette.glass,
+          border: Border.all(color: palette.glassBorder, width: 1),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: palette.glassSheen,
+          ),
         ),
       ),
       child: Padding(padding: padding, child: child),
@@ -494,9 +497,14 @@ class _AuroraBackgroundState extends State<AuroraBackground>
     }
   }
 
+  /// The glows as last drawn: they only change while drifting (setup),
+  /// with the colours, or with the window's size.
+  final _glows = PictureCache();
+
   @override
   void dispose() {
     _c.dispose();
+    _glows.dispose();
     super.dispose();
   }
 
@@ -517,7 +525,7 @@ class _AuroraBackgroundState extends State<AuroraBackground>
             child: AnimatedBuilder(
               animation: _c,
               builder: (context, _) => CustomPaint(
-                painter: _AuroraPainter(_c.value, colors, palette),
+                painter: _AuroraPainter(_c.value, colors, palette, _glows),
               ),
             ),
           ),
@@ -529,10 +537,11 @@ class _AuroraBackgroundState extends State<AuroraBackground>
 }
 
 class _AuroraPainter extends CustomPainter {
-  _AuroraPainter(this.t, this.colors, this.palette);
+  _AuroraPainter(this.t, this.colors, this.palette, this.glows);
   final double t;
   final List<Color> colors;
   final AppPalette palette;
+  final PictureCache glows;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -541,6 +550,16 @@ class _AuroraPainter extends CustomPainter {
       // Solid: the desktop no longer shows through the window.
       Paint()..color = palette.background,
     );
+    if (size.isEmpty) return;
+    final picture = glows.picture(
+      (t, palette.glowAlpha, [for (final c in colors) c.toARGB32()].join(',')),
+      size,
+      _paintGlows,
+    );
+    PictureCache.draw(canvas, picture, Offset.zero & size);
+  }
+
+  void _paintGlows(Canvas canvas, Size size) {
     const sizes = [0.55, 0.45, 0.35];
     final blobs = [
       for (var i = 0; i < colors.length && i < 3; i++)

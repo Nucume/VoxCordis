@@ -85,13 +85,16 @@ shows the apt or dnf command instead of downloading anything.
    workflow's `changelog` job files them under `## <version>` on main (notes
    merged after the tag stay under Unreleased). Renaming it yourself before
    tagging works too.
-3. Add a `<release>` line to `packaging/linux/com.nucume.voxcordis.metainfo.xml`.
-4. Tag and push:
+3. Tag and push:
 
    ```sh
    git tag v0.2.0
    git push origin v0.2.0
    ```
+
+The AppStream file that software centres read gets a `<release>` line for
+the version as the packages are built (`packaging/linux/write-metainfo.sh`),
+so `packaging/linux/com.nucume.voxcordis.metainfo.xml` needs no edit.
 
 The tag starts the private checks; the public repository then builds
 everything and creates a GitHub Release with the two files attached, after you

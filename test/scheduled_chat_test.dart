@@ -226,7 +226,7 @@ void main() {
       expect(await chat.poke(now: later), isNull);
       await services.messages.add('user', 'Hello');
       await services.settings.update(
-        services.settings.value.copyWith(pokeAfterHours: 0),
+        services.settings.value.copyWith(pokeAfterMinutes: 0),
       );
       expect(await chat.poke(now: later), isNull);
       expect(requests, isEmpty);

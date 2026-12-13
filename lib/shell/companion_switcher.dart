@@ -802,7 +802,9 @@ class _OneCompanionNotice extends StatelessWidget {
   }
 }
 
-/// The heart mark, beating softly.
+/// The heart mark, beating softly a few times as the notice comes up, then
+/// resting: a beat that never stops redraws the window all the while the
+/// notice is read.
 class _Heartbeat extends StatefulWidget {
   const _Heartbeat();
 
@@ -815,7 +817,7 @@ class _HeartbeatState extends State<_Heartbeat>
   late final _beat = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 1400),
-  )..repeat();
+  )..repeat(count: 3);
 
   @override
   void dispose() {
