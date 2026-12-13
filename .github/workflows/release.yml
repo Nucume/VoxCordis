@@ -143,11 +143,15 @@ jobs:
           # A plain x86-64 CPU part (AVX2) so it runs on every desktop with
           # an NVIDIA card. Cards up to the RTX 40 series get real code; newer
           # ones (RTX 50) get PTX, which the driver compiles on first start.
+          # No web UI (the app starts the server with --no-webui): its assets
+          # come from a Hugging Face bucket whose "latest" no longer matches
+          # what older llama.cpp tags expect, which failed the v0.4.6 build.
           cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release \
             -DBUILD_SHARED_LIBS=OFF -DGGML_STATIC=ON -DGGML_CUDA=ON -DGGML_CUDA_NCCL=OFF \
             -DCMAKE_CUDA_ARCHITECTURES="61-real;70-real;75-real;80-real;86-real;89" \
             -DGGML_NATIVE=OFF -DGGML_AVX2=ON -DGGML_FMA=ON -DGGML_F16C=ON -DGGML_BMI2=ON \
-            -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF
+            -DLLAMA_CURL=OFF -DLLAMA_BUILD_TESTS=OFF -DLLAMA_BUILD_EXAMPLES=OFF \
+            -DLLAMA_USE_PREBUILT_UI=OFF
           cmake --build build --target llama-server -j"$(nproc)"
           ldd build/bin/llama-server
           mkdir -p llama-cuda/pack
