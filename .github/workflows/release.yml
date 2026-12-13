@@ -238,6 +238,12 @@ jobs:
         shell: pwsh
     steps:
       - uses: actions/checkout@v4
+      # flutter-action unpacks Flutter with unzip from Git Bash. The Windows
+      # Server 2025 image with Visual Studio 2026 (windows-latest since
+      # December 2026) has neither unzip nor 7-Zip.
+      - name: unzip for flutter-action
+        shell: bash
+        run: command -v unzip || choco install unzip --no-progress -y
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
         with:
           channel: stable
